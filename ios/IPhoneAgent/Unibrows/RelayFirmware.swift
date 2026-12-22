@@ -148,7 +148,8 @@ struct RelayMaintenance: View {
                         } message: {
                             Text("Keep the relay powered on and close to this iPhone. Close the original Unibrows app. After restarting, the relay returns to pointer mode and may need pairing again.")
                         }
-                } else if (RelayFirmware.build(revision) ?? 0) >= 110, let relay = board.relay {
+                }
+                if (RelayFirmware.build(revision) ?? 0) >= 110, let relay = board.relay {
                     ShortcutEditor(relay: relay)
                         .id(ObjectIdentifier(relay))
                         .disabled(!app.canChangeHardware && !relay.configuring)

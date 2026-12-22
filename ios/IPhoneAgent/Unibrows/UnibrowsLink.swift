@@ -34,6 +34,14 @@ import UIKit
     }
 
     @Published private(set) var configuring = false
+    @Published private(set) var keepOn: Bool?
+    var supportsKeepOn: Bool { (RelayFirmware.build(firmware) ?? 0) >= 111 }
+
+    func setKeepOn(_ enabled: Bool) async throws {
+        guard supportsKeepOn else { throw DeviceError(message: "Update the relay to change power behavior.") }
+        _ = try await exchangeShortcut(nil, policy: enabled)
+    }
+
     private var shortcutReply: CheckedContinuation<Data, Error>?
     private var shortcutTicket = 0
 
@@ -45,7 +53,7 @@ import UIKit
         guard keyboard, !configuring, (RelayFirmware.build(firmware) ?? 0) >= 110 else {
             throw DeviceError(message: "Enable the updated keyboard profile to launch a shortcut.")
         }
-        try await emit(Data([0x10, 1]))
+        try await emit(Data([0x10, supportsKeepOn ? 2 : 1]))
         // Firmware types after acknowledging the request. Keep subsequent edits
         // and launches out of Spotlight until the longest name has finished.
         configuring = true
@@ -53,7 +61,7 @@ import UIKit
         try await Task.sleep(for: .seconds(7))
     }
 
-    private func exchangeShortcut(_ name: String?) async throws -> String {
+    private func exchangeShortcut(_ name: String?, policy: Bool? = nil) async throws -> String {
         guard !failed, !held, waiter == nil, !configuring, peer.state == .connected,
               (RelayFirmware.build(firmware) ?? 0) >= 110 else {
             throw DeviceError(message: "The relay is busy, disconnected or needs a firmware update.")
@@ -65,7 +73,11 @@ import UIKit
                 peer.writeValue(packet, for: output, type: .withResponse)
             }
         }
-        var reader = RelayShortcut.Reader()
+        if let policy {
+            keepOn = nil // A failed verification leaves the switch unknown until Read succeeds.
+            peer.writeValue(RelayShortcut.policyPacket(keepOn: policy), for: output, type: .withResponse)
+        }
+        var reader = RelayShortcut.Reader(includePolicy: supportsKeepOn)
         for _ in 0..<24 {
             try Task.checkCancellation()
             guard !failed else { break }
@@ -83,12 +95,16 @@ import UIKit
                 }
             }
             if let result = try reader.accept(response) {
+                keepOn = reader.keepOn
+                guard policy == nil || policy == reader.keepOn else {
+                    throw DeviceError(message: "The relay did not save the power setting. Try again.")
+                }
                 guard name == nil || name == result else {
                     throw DeviceError(message: "The relay did not save that name. Read it again and retry.")
                 }
                 return result
             }
-            if response[1] == 1 { try await Task.sleep(for: .milliseconds(100)) }
+            if response[1] & 1 != 0 { try await Task.sleep(for: .milliseconds(100)) }
         }
         throw DeviceError(message: "Could not verify the shortcut on the relay.")
     }

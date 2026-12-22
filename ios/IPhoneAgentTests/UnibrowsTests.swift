@@ -5,9 +5,9 @@ import CoreBluetooth
 @MainActor final class UnibrowsTests: XCTestCase {
     func testBundledNordicFirmware() async throws {
         let revision = try XCTUnwrap(RelayFirmware.bundled)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(RelayFirmware.build(revision)), 110)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(RelayFirmware.build(revision)), 111)
         XCTAssertNoThrow(try RelayFirmware.openPackage())
-        for old in ["1.0.99-2026-10-01", "1.1.109-2026-12-16"] {
+        for old in ["1.0.99-2026-10-01", "1.1.109-2026-12-16", "1.1.110-2026-12-21"] {
             XCTAssertTrue(RelayFirmware.canUpdate(old, to: revision))
         }
         for other in [revision, "1.1.999-2027-01-01", "ESP32S3 1.5.2 no-sleep", "1.0.", "", "0.2.0"] {
@@ -45,6 +45,25 @@ import CoreBluetooth
         var reader = RelayShortcut.Reader()
         XCTAssertThrowsError(try reader.accept(Data([0xf4,0,1,4])+Data(repeating: 0, count: 8)))
         XCTAssertThrowsError(try reader.accept(Data()))
+    }
+
+    func testLeaveAssistiveTouchOn() async throws {
+        for enabled in [false, true] {
+            XCTAssertEqual(RelayShortcut.policyPacket(keepOn: enabled), Data([0xf4,2,enabled ? 1 : 0]))
+            var reader = RelayShortcut.Reader(includePolicy: true)
+            XCTAssertEqual(reader.query, Data([0xf4,3,0]))
+            var packet = Data([0xf4,0x81,0,4,84,101,115,116,0,0,0,0])
+            XCTAssertNil(try reader.accept(packet))
+            XCTAssertNil(reader.keepOn)
+            packet[1] = enabled ? 0x82 : 0x80
+            XCTAssertEqual(try reader.accept(packet), "Test")
+            XCTAssertEqual(reader.keepOn, enabled)
+        }
+        var reader = RelayShortcut.Reader(includePolicy: true)
+        XCTAssertThrowsError(try reader.accept(Data([0xf4,0,0,1,65,0,0,0,0,0,0,0])))
+        var ledger = RelayCommandCompletion(sequence: 0)
+        let manual = ledger.enqueue(Data([16,2]), revision: 1, now: 0, estimatedFinish: 1, protocolVersion: 3)
+        XCTAssertEqual(manual, Data([0xf2,1,0,0,0,16,2]))
     }
 
     func testLaunchOnlyReceiptAcknowledgesScheduling() async throws {

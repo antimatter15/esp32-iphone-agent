@@ -13,18 +13,31 @@ enum RelayShortcut {
         }
     }
 
+    static func policyPacket(keepOn: Bool) -> Data { Data([0xf4, 2, keepOn ? 1 : 0]) }
+
     struct Reader {
+        private let includePolicy: Bool
+        private(set) var keepOn: Bool?
+        init(includePolicy: Bool = false) { self.includePolicy = includePolicy }
         private var bytes = Data()
         private var length: Int?
-        var query: Data { Data([0xf4, 0, UInt8(bytes.count)]) }
+        var query: Data { Data([0xf4, includePolicy ? 3 : 0, UInt8(bytes.count)]) }
         mutating func accept(_ packet: Data) throws -> String? {
             let p = Array(packet)
-            guard p.count == 12, p[0] == 0xf4, p[1] <= 1, Int(p[2]) == bytes.count,
+            guard p.count == 12, p[0] == 0xf4, (includePolicy ? (p[1] & 0xfc) == 0x80 : p[1] <= 1),
+                  Int(p[2]) == bytes.count,
                   (1...48).contains(p[3]), Int(p[3]) > bytes.count,
                   length == nil || length == Int(p[3]) else {
                 throw DeviceError(message: "Invalid shortcut readback. Reconnect the relay and try again.")
             }
-            if p[1] == 1 { return nil } // Flash operation in progress. Retry this offset.
+            if p[1] & 1 != 0 { return nil } // Flash operation in progress. Retry this offset.
+            if includePolicy {
+                let flag = p[1] & 2 != 0
+                guard keepOn == nil || keepOn == flag else {
+                    throw DeviceError(message: "The setting changed during readback. Tap Read to refresh.")
+                }
+                keepOn = flag
+            }
             let total = Int(p[3])
             length = total
             bytes.append(contentsOf: p.dropFirst(4).prefix(total - bytes.count))
@@ -44,8 +57,26 @@ struct ShortcutEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if relay.supportsKeepOn {
+                Toggle("Leave AssistiveTouch on", isOn: Binding(
+                    get: { relay.keepOn == true },
+                    set: { value in
+                        Task {
+                            do {
+                                try await relay.setKeepOn(value)
+                                message = "Power setting saved and verified."
+                            } catch { message = error.localizedDescription }
+                        }
+                    }))
+                    .font(.headline)
+                    .disabled(relay.keepOn == nil || relay.configuring)
+                    .accessibilityIdentifier("relay-keep-assistivetouch")
+                Text("Turn on AssistiveTouch once in iPhone Settings. The relay skips automatic shortcuts at startup and shutdown, including Fast Stop. You can still run your shortcut manually.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+            }
             Label("Launch shortcut", systemImage: "command").font(.headline)
-            Text("Enter the exact name from Shortcuts. The keyboard profile types it into Spotlight using the US keyboard layout. This also changes the original Unibrows app’s power-up launch. Stop still uses Toggle AssistiveTouch.")
+            Text("Enter the exact name from Shortcuts. The keyboard profile types it into Spotlight using the US keyboard layout. This name also applies when automatic launch is enabled in Unibrows.")
                 .font(.footnote).foregroundStyle(.secondary)
             TextField("Shortcut name", text: $draft)
                 .textFieldStyle(.roundedBorder)

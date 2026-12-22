@@ -182,7 +182,7 @@ nonisolated struct RelayCommandCompletion {
         case 0x10:
             // Updated Nordic launch-only command. The receipt acknowledges queueing,
             // before Spotlight opens, so no HID reports have been sent yet.
-            guard protocolVersion == 3, bytes == [0x10, 1] else { return nil }
+            guard protocolVersion == 3, bytes == [0x10, 1] || bytes == [0x10, 2] else { return nil }
             mice = 0; keys = 0
         default: return nil
         }
