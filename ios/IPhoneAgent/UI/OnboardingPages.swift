@@ -47,6 +47,9 @@ struct ConnectPage: View {
                     boards
                 }
             }
+            if unibrows {
+                RelayMaintenance(app: app, board: board, update: board.relayUpdater)
+            }
             if let relay = board.relay {
                 RelayDetails(board: board, relay: relay)
             } else if toBluetooth {
@@ -56,7 +59,7 @@ struct ConnectPage: View {
             }
 
             if !unibrows && !board.connected { FirmwareLinks() }
-            if !board.connected && !MockMode.on { DemoOffer() }
+            if !board.connected && !MockMode.on && !board.updatingRelay { DemoOffer() }
         }
         .onAppear { board.scan(); autoPair() }
         .onValueChange(of: board.hardware) { toBluetooth = false }
@@ -74,20 +77,24 @@ struct ConnectPage: View {
 
     /// Only one board nearby, after the scan listened `BoardPick.settle` s: pair it without asking. Never one of several.
     private func autoPair() {
-        guard !choosing, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
+        guard !choosing, !board.relayUpdater.awaitingVerification, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
               let f = BoardPick.sole(board.found, scanAge: now() - board.scanStarted) else { return }
         board.pair(f.id)
     }
 
     /// Not connected → Found → Pairing → Connected. A paired board reconnects by itself when it is plugged in.
     @ViewBuilder private var boards: some View {
-        if board.connected {
+        if board.updatingRelay {
+            CheckRow(title: "Updating Unibrows…", done: false, active: true, waiting: true)
+        } else if board.legacyRelay {
+            Text("Update this relay to enable pointer control.")
+        } else if board.connected {
             CheckRow(title: "Connected to \(board.name.isEmpty ? "the board" : board.name)", done: true)
         } else if board.connecting {
             CheckRow(title: "Connecting to the board…", done: false, active: true, waiting: true)
         } else if board.linking {
             CheckRow(title: "Pairing… tap Pair when iOS asks", done: false, active: true, waiting: true)
-        } else if board.pairedID == nil, board.found.count == 1, let f = board.found.first {
+        } else if !board.relayUpdater.awaitingVerification, board.pairedID == nil, board.found.count == 1, let f = board.found.first {
             CheckRow(title: "Found \(f.name)", done: false, active: true, waiting: true)
         } else if !board.found.isEmpty {
             if board.found.count > 1 {
@@ -114,7 +121,7 @@ struct ConnectPage: View {
                  : "Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
                 .font(.footnote).foregroundStyle(Palette.warning).lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.top, Space.s)
-        } else if !board.connected || (board.signalStrength ?? 0) < -80 {
+        } else if !board.updatingRelay && !board.legacyRelay && (!board.connected || (board.signalStrength ?? 0) < -80) {
             Text(!unibrows ? "Keep the board powered and close to your phone." : (board.signalStrength ?? 0) < -80
                  ? "Move your relay closer to the phone."
                  : "If your relay is off, wake it and scan again.")

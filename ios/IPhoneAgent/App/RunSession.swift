@@ -69,6 +69,10 @@ extension AppModel {
     /// resume: the stopped run goes on (see RunResume.swift).
     func startAgent(_ task: String, resume: Bool = false) async {
         guard !startingAgent, !agent.running else { return }
+        guard !board.updatingRelay, board.relay?.configuring != true else {
+            notice = "Wait for the relay to finish before starting a task."
+            return
+        }
         startingAgent = true
         stopBy = nil
         handoffStop = AsyncStream<Void>.makeStream()

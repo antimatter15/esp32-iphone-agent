@@ -17,13 +17,23 @@ New installs start with Unibrows. For an ESP32 Agent, select that board and foll
 5. Try a harmless task such as opening Calculator. Choose **Uni Manina** in the iOS broadcast sheet and tap **Start Broadcast**. Keep private information off screen. The app sends the task and screenshots to the configured model and may save task history locally.
 6. To stop sharing, use the system recording indicator. ReplayKit can display an end-of-broadcast alert when the run finishes. Check the recording indicator before returning to sensitive screens.
 
+## Relay firmware and launch shortcut
+
+Connect an nRF52 Unibrows relay. In setup or **Settings → Board**, tap **Update Firmware** if a newer version is offered. The app includes a signed Nordic application package, currently 1.1.110. It does not change the bootloader. Keep the relay powered, the original Unibrows app closed and Uni Manina open. After transfer, choose **AgentRelay2** to verify the version and enable the keyboard profile again if needed. Earlier 1.0 identities may require new Bluetooth pairings. An interrupted update may require reconnecting after the bootloader times out.
+
+Under **Launch shortcut**, enter an exact Shortcuts name and tap **Save**. This stores the name on the relay and reads it back. **Read** discards unsaved edits. **Default** fills in Toggle AssistiveTouch, then **Save** restores it. Use 1–48 printable US keyboard characters with no outer spaces. With AgentRelay2KB connected, **Run Saved Shortcut** requests a Spotlight launch. Test with a unique, harmless shortcut on an unlocked phone. Spotlight may choose another search result.
+
+This name also applies to the original Unibrows app’s power-up launch. Its normal accessibility and shutdown commands still invoke Toggle AssistiveTouch. Uni Manina does not launch a shortcut automatically on connection. ESP32 Agent keeps its existing updater. ESP32-S3 relay firmware updates use USB.
+
+For releases, copy the signed ZIP from AgentRelay’s NRF52-Firmware directory into IPhoneAgent/Unibrows, regenerate the project and run UnibrowsTests. Use the firmware repository’s tests/verify_package.py to verify the copy in the built app as well.
+
 ## Implementation
 
 The app selects ReplayKit when you choose Unibrows. Original Manina boards retain their upstream capture paths. The Unibrows broadcast extension writes one protected JPEG at a time to a per-run App Group directory. The app removes this directory at cleanup. On iOS 26 the app requests continued processing for the run. Availability depends on the OS. The extension stops if the app stops renewing its lease.
 
 The Unibrows driver uses the FD40 service, FD41 binary commands and FD42 v3 receipts. The nRF52 FD43 encrypted read verifies pairing and identifies keyboard mode. Firmware 1.1.109 and later can send packed US keyboard text. A matching receipt confirms HID emission. The agent still needs screen evidence to verify an action.
 
-Use portrait orientation. Drags use absolute placement followed by relative movement with the button down. Their endpoints depend on the phone's pointer speed. Home and previous-app gestures have dedicated movement profiles. This fork does not install relay firmware or manage the original app's AssistiveTouch shortcut. Use Unibrows for those settings.
+Use portrait orientation. Drags use absolute placement followed by relative movement with the button down. Their endpoints depend on the phone's pointer speed. Home and previous-app gestures have dedicated movement profiles. The relay stores a shortcut name only. Create and edit the shortcut itself in Apple Shortcuts.
 
 ## Build
 

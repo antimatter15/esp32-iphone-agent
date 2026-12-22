@@ -493,7 +493,7 @@ struct BoardSettingsView: View {
                     AgentFace(mood: board.connected ? .idle : .sleeping).frame(width: 52, height: 58)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: board.name.isEmpty ? board.hardware.title : board.name).font(.headline)
-                        Text(board.connected ? "Connected" : board.pairedID != nil ? "Connecting…" : "Not paired")
+                        Text(board.updatingRelay ? "Updating firmware…" : board.legacyRelay ? "Firmware update required" : board.connected ? "Connected" : board.pairedID != nil ? "Connecting…" : "Not paired")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -505,6 +505,11 @@ struct BoardSettingsView: View {
                             .disabled(app.agent.running || app.startingAgent || app.recorder.busy)
                         ValueRow(title: "Screen source", value: "ReplayKit")
                     } else { ValueRow(title: "Mirroring", value: s.ap ?? "–") }
+                }
+            }
+            if board.hardware == .unibrows {
+                Section {
+                    RelayMaintenance(app: app, board: board, update: board.relayUpdater)
                 }
             }
             if board.connected {
@@ -519,7 +524,7 @@ struct BoardSettingsView: View {
             }
             if let mode = board.status?.hidm, board.connected || inputSwitch != nil { inputSection(mode) }
             if bluetoothSteps { Section { BluetoothSteps(board: board) } }
-            if board.pairedID == nil || !board.connected {
+            if !board.updatingRelay && !board.legacyRelay && (board.pairedID == nil || !board.connected) {
                 HeaderSection {
                     ForEach(BoardPick.ordered(board.found.filter { $0.id != board.pairedID })) { f in
                         Button { Haptics.tick(); board.pair(f.id) } label: {
@@ -586,10 +591,10 @@ struct BoardSettingsView: View {
                 .sheet(isPresented: $lanSheet) { LanSheet(app: app) }
                 FirmwareSection(app: app, updater: app.firmware, board: board)
             }
-            if board.hardware == .unibrows && board.pairedID != nil {
+            if !board.updatingRelay && board.hardware == .unibrows && board.pairedID != nil {
                 Button("Forget in This App", role: .destructive) { board.forget() }
                     .disabled(app.agent.running || app.startingAgent)
-            } else if board.pairedID != nil {
+            } else if board.hardware == .esp32 && board.pairedID != nil {
                 HeaderSection {
                     Button("Unpair Board", role: .destructive) { Task { await board.unpair() } }
                     Button("Forget in This App", role: .destructive) { board.forget() }

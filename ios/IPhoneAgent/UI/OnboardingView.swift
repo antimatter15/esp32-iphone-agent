@@ -189,6 +189,7 @@ struct OnboardingView: View {
     private var primaryTitle: LocalizedStringKey {
         switch page {
         case .welcome: return accepted ? "Get Started" : "Accept and Get Started"
+        case .connect where board.updatingRelay || board.legacyRelay: return "Firmware Update"
         case .connect: return board.connected ? "Continue" : waiting ? "Looking for the board…" : "Scan Again"
         case .see:
             if streaming || app.onDeviceCapture { return "Continue" }
@@ -218,7 +219,7 @@ struct OnboardingView: View {
     var primaryEnabled: Bool {
         switch page {
         case .welcome: return hardware == board.hardware || app.canChangeHardware
-        case .connect: return board.connected || (board.state == .poweredOn && !waiting)
+        case .connect: return !board.updatingRelay && !board.legacyRelay && (board.connected || (board.state == .poweredOn && !waiting))
         case .see: return streaming || app.onDeviceCapture || (!onHotspot && (lanChoice ? !app.lanJoin.busy && !lanSSID.isEmpty : !app.join.busy && !app.lanJoin.busy))
         case .act: return calibrator.pointerReady ? pageDone : !app.pointer.absolute && !calibrator.busy && actReady
         case .brain: return !testing && (app.modelOK == true || app.modelReady)

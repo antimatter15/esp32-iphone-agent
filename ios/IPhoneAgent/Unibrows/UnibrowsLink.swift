@@ -2,7 +2,7 @@ import CoreBluetooth
 import UIKit
 
 /// A link owns one FD42 sequence space. Never replay an ambiguous tap or keystroke.
-@MainActor final class UnibrowsLink {
+@MainActor final class UnibrowsLink: ObservableObject {
     static let service = CBUUID(string: "0000FD40-CC7A-482A-984A-7F2ED5B3E58F")
     static let command = CBUUID(string: "0000FD41-8E22-4541-9D4C-21EDAE82ED19")
     static let receipt = CBUUID(string: "0000FD42-8E22-4541-9D4C-21EDAE82ED19")
@@ -33,7 +33,80 @@ import UIKit
         ledger.continueSequence(after: last)
     }
 
+    @Published private(set) var configuring = false
+    private var shortcutReply: CheckedContinuation<Data, Error>?
+    private var shortcutTicket = 0
+
+    func readShortcutName() async throws -> String { try await exchangeShortcut(nil) }
+
+    func writeShortcutName(_ name: String) async throws -> String { try await exchangeShortcut(name) }
+
+    func runShortcut() async throws {
+        guard keyboard, !configuring, (RelayFirmware.build(firmware) ?? 0) >= 110 else {
+            throw DeviceError(message: "Enable the updated keyboard profile to launch a shortcut.")
+        }
+        try await emit(Data([0x10, 1]))
+        // Firmware types after acknowledging the request. Keep subsequent edits
+        // and launches out of Spotlight until the longest name has finished.
+        configuring = true
+        defer { configuring = false }
+        try await Task.sleep(for: .seconds(7))
+    }
+
+    private func exchangeShortcut(_ name: String?) async throws -> String {
+        guard !failed, !held, waiter == nil, !configuring, peer.state == .connected,
+              (RelayFirmware.build(firmware) ?? 0) >= 110 else {
+            throw DeviceError(message: "The relay is busy, disconnected or needs a firmware update.")
+        }
+        configuring = true
+        defer { configuring = false }
+        if let name {
+            for packet in try RelayShortcut.packets(for: name) {
+                peer.writeValue(packet, for: output, type: .withResponse)
+            }
+        }
+        var reader = RelayShortcut.Reader()
+        for _ in 0..<24 {
+            try Task.checkCancellation()
+            guard !failed else { break }
+            shortcutTicket += 1
+            let ticket = shortcutTicket
+            let response: Data = try await withCheckedThrowingContinuation { continuation in
+                shortcutReply = continuation
+                peer.writeValue(reader.query, for: output, type: .withResponse)
+                peer.readValue(for: feedback)
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(3))
+                    if self?.shortcutTicket == ticket {
+                        self?.shortcutError(DeviceError(message: "Shortcut read timed out. Try reading it again."))
+                    }
+                }
+            }
+            if let result = try reader.accept(response) {
+                guard name == nil || name == result else {
+                    throw DeviceError(message: "The relay did not save that name. Read it again and retry.")
+                }
+                return result
+            }
+            if response[1] == 1 { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        throw DeviceError(message: "Could not verify the shortcut on the relay.")
+    }
+
+    func receiveShortcut(_ data: Data) {
+        let pending = shortcutReply
+        shortcutReply = nil
+        pending?.resume(returning: data)
+    }
+
+    func shortcutError(_ error: Error) {
+        let pending = shortcutReply
+        shortcutReply = nil
+        pending?.resume(throwing: error)
+    }
+
     func disconnect() {
+        shortcutError(DeviceError(message: "Relay disconnected."))
         failed = true
         let pending = waiter
         waiter = nil
@@ -61,7 +134,7 @@ import UIKit
             try await Task.sleep(for: .milliseconds(8))
         }
         if !release { try Task.checkCancellation() }
-        guard !failed, peer.state == .connected, peer.canSendWriteWithoutResponse,
+        guard !failed, !configuring, peer.state == .connected, peer.canSendWriteWithoutResponse,
               waiter == nil, release || permits() else {
             if held { abort() }
             throw DeviceError(message: "Unibrows is not ready or screen sharing ended.")

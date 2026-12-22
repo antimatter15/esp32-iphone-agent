@@ -56,13 +56,47 @@ enum Hardware: String, CaseIterable, Identifiable {
     @Published private(set) var relay: UnibrowsLink?
     var onRelayStop: () -> Void = {}
     var relayPermitted: () -> Bool = { false }
-    private var relayVersion: String?
+    let relayUpdater = RelayUpdater()
+    @Published private(set) var updatingRelay = false
+    @Published private(set) var relayVersion: String?
+    var legacyRelay: Bool { relayVersion.map(RelayFirmware.legacy) == true }
+
+    func beginRelayUpdate() -> UUID? {
+        guard hardware == .unibrows, connected || legacyRelay, !updatingRelay, !switchPending, relay?.configuring != true,
+              let previous = peripheral, previous.state == .connected,
+              let version = relayVersion, RelayFirmware.canUpdate(version, to: RelayFirmware.bundled) else { return nil }
+        updatingRelay = true
+        stopScan()
+        retryTask?.cancel()
+        connectionDeadline?.cancel()
+        peripheral = nil
+        previous.delegate = nil
+        central.cancelPeripheralConnection(previous)
+        setDisconnected()
+        found = []
+        candidates.removeAll()
+        return previous.identifier
+    }
+
+    func endRelayUpdate(completed: Bool) {
+        updatingRelay = false
+        if completed {
+            // A keyboard relay reboots as the pointer profile. Legacy relays also change identity.
+            forget()
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                if hardware == .unibrows && !scanning && pairedID == nil { scan() }
+            }
+        } else {
+            reconnect()
+        }
+    }
     private var relayMode: Bool?
     private var relaySequence: UInt32?
     private var switchPending = false
 
     func enableRelayKeyboard() {
-        guard let relay, !relay.keyboard, !relay.firmware.hasPrefix("ESP"), !switchPending else { return }
+        guard let relay, !relay.configuring, !relay.keyboard, !relay.firmware.hasPrefix("ESP"), !switchPending else { return }
         switchPending = true
         relay.peer.writeValue(Data([7]), for: relay.output, type: .withResponse)
         Task {
@@ -101,6 +135,7 @@ enum Hardware: String, CaseIterable, Identifiable {
         }
         updateStatus(state)
         onLinkUp?()
+        relayUpdater.connected(revision)
         log("Unibrows ready: " + name + " " + revision)
     }
 
@@ -191,8 +226,9 @@ enum Hardware: String, CaseIterable, Identifiable {
     }
 
     func selectHardware(_ selection: Hardware) {
-        guard !mock else { return }
+        guard !mock, !updatingRelay else { return }
         if selection != hardware {
+            relayUpdater.reset()
             stopScan()
             switchPending = false
             forget()
@@ -211,7 +247,7 @@ enum Hardware: String, CaseIterable, Identifiable {
     }
 
     func scan() {
-        guard state == .poweredOn, !mock, !connected, !connecting, !linking else { return }
+        guard !updatingRelay, !legacyRelay, state == .poweredOn, !mock, !connected, !connecting, !linking else { return }
         found = []
         lastError = ""
         scanning = true
@@ -240,6 +276,7 @@ enum Hardware: String, CaseIterable, Identifiable {
 
     /// Connect to a board and remember it; reading `net` then triggers the iOS pairing prompt.
     func pair(_ id: UUID) {
+        guard !updatingRelay else { return }
         if id != pairedID { status = nil; lastStatus = nil; wirelessBoardID = nil }
         if mock { return mockPair(id) }
         stopScan()
@@ -338,7 +375,7 @@ enum Hardware: String, CaseIterable, Identifiable {
     }
 
     private func reconnect() {
-        guard state == .poweredOn, !mock, !connected, !connecting, !linking, let id = pairedID else { return }
+        guard !updatingRelay, !legacyRelay, state == .poweredOn, !mock, !connected, !connecting, !linking, let id = pairedID else { return }
         if peripheral?.identifier != id {
             peripheral = central.retrievePeripherals(withIdentifiers: [id]).first
         }
@@ -621,7 +658,6 @@ extension BoardLink: CBPeripheralDelegate {
                     failConnection("Missing Unibrows firmware information.",retry:false); return
                 }
                 p.discoverCharacteristics([UnibrowsLink.version],for:info)
-                p.discoverCharacteristics([UnibrowsLink.command,UnibrowsLink.receipt,UnibrowsLink.probe], for: service)
                 return
             }
             p.discoverCharacteristics(BoardUUID.all, for: service)
@@ -678,6 +714,12 @@ extension BoardLink: CBPeripheralDelegate {
         }
     }
 
+    nonisolated func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
+        MainActor.assumeIsolated {
+            if p === peripheral, c.uuid == UnibrowsLink.command, let error { relay?.shortcutError(error) }
+        }
+    }
+
     nonisolated func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
             guard p === peripheral else { return }
@@ -686,8 +728,28 @@ extension BoardLink: CBPeripheralDelegate {
                 guard error == nil, let value = c.value else {
                     failConnection(error?.localizedDescription ?? "Relay read failed"); return
                 }
-                if c.uuid == UnibrowsLink.version { relayVersion = String(decoding:value,as:UTF8.self).trimmingCharacters(in:.controlCharacters) }
-                else if c.uuid == UnibrowsLink.probe { relayMode = value.first == 1 }
+                if c.uuid == UnibrowsLink.version {
+                    let version = String(decoding: value, as: UTF8.self).trimmingCharacters(in: .controlCharacters)
+                    guard !name.hasSuffix("-S3") || version.hasPrefix("ESP32S3") else {
+                        failConnection("Relay hardware and firmware do not match.", retry: false)
+                        return
+                    }
+                    relayVersion = version
+                    if legacyRelay {
+                        relayUpdater.connected(version)
+                        // 1.0 predates FD42 v3 and FD43. Allow DFU without enabling input.
+                        connectionDeadline?.cancel()
+                        linking = false
+                        lastError = "Update this relay to enable pointer control."
+                        return
+                    }
+                    guard let service = p.services?.first(where: { $0.uuid == UnibrowsLink.service }) else { return }
+                    p.discoverCharacteristics([UnibrowsLink.command, UnibrowsLink.receipt, UnibrowsLink.probe], for: service)
+                    return
+                } else if c.uuid == UnibrowsLink.receipt && value.first == 0xf4 {
+                    relay?.receiveShortcut(value)
+                    return
+                } else if c.uuid == UnibrowsLink.probe { relayMode = value.first == 1 }
                 else if value.count == 6 && value.starts(with:[0xf3,4]), let relay {
                     p.writeValue(Data([0xf3,5]) + value.suffix(4),for:relay.output,type:.withResponse)
                     onRelayStop()

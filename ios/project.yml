@@ -12,6 +12,9 @@ settings:
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1,2"  # iPhone and iPad (a Wi-Fi-only iPad uses the board over the LAN)
 packages:
+  NordicDFU:
+    url: https://github.com/NordicSemiconductor/IOS-DFU-Library
+    exactVersion: 4.16.0
   MarkdownUI:  # renders the agent's Markdown results with their images (MemoryFiles)
     url: https://github.com/gonzalezreal/swift-markdown-ui
     from: 2.4.1
@@ -37,6 +40,7 @@ targets:
         embed: true
       - target: ManinaKeyboard  # experimental (exp/manina-keyboard)
         embed: true
+      - package: NordicDFU
       - package: MarkdownUI
     info:
       path: IPhoneAgent/Info.plist

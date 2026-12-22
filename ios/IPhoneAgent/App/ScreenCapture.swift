@@ -8,7 +8,7 @@ extension AppModel {
     var ownCapture: ScreenCaptureFeed? { ownCaptureSource as? ScreenCaptureFeed }
 
     var canChangeHardware: Bool {
-        !MockMode.on && !startingAgent && !agent.running && !recorder.busy && !calibrator.busy
+        !MockMode.on && !board.updatingRelay && board.relay?.configuring != true && !firmware.busy && !startingAgent && !agent.running && !recorder.busy && !calibrator.busy
     }
 
     func selectHardware(_ hardware: Hardware) {

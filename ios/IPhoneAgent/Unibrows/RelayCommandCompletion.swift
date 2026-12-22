@@ -179,8 +179,11 @@ nonisolated struct RelayCommandCompletion {
             mice = 0
             let repeats = zip(usages, usages.dropFirst()).filter { $0 == $1 }.count
             keys = usages.count + repeats + 1 // explicit release at every packet boundary
-        // Startup/disconnect have different legacy behavior and deliberately
-        // stay unwrapped. Their existing queue budget is retained.
+        case 0x10:
+            // Updated Nordic launch-only command. The receipt acknowledges queueing,
+            // before Spotlight opens, so no HID reports have been sent yet.
+            guard protocolVersion == 3, bytes == [0x10, 1] else { return nil }
+            mice = 0; keys = 0
         default: return nil
         }
         let packet=Data([0xF0+protocolVersion-1]+(0..<4).map { UInt8(truncatingIfNeeded: sequence >> (8*$0)) }+bytes)

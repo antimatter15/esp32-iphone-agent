@@ -3,6 +3,59 @@ import CoreBluetooth
 @testable import IPhoneAgent
 
 @MainActor final class UnibrowsTests: XCTestCase {
+    func testBundledNordicFirmware() async throws {
+        let revision = try XCTUnwrap(RelayFirmware.bundled)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(RelayFirmware.build(revision)), 110)
+        XCTAssertNoThrow(try RelayFirmware.openPackage())
+        for old in ["1.0.99-2026-10-01", "1.1.109-2026-12-16"] {
+            XCTAssertTrue(RelayFirmware.canUpdate(old, to: revision))
+        }
+        for other in [revision, "1.1.999-2027-01-01", "ESP32S3 1.5.2 no-sleep", "1.0.", "", "0.2.0"] {
+            XCTAssertFalse(RelayFirmware.canUpdate(other, to: revision))
+        }
+        XCTAssertNil(RelayFirmware.revision(Data("<firmware-revision>wrong</firmware-revision>".utf8)))
+    }
+
+    func testShortcutProtocol() async throws {
+        for name in ["A", "Manina #2", RelayShortcut.original, String(repeating: "X", count: 48)] {
+            let packets = try RelayShortcut.packets(for: name)
+            var assembled = Data()
+            for packet in packets {
+                XCTAssertEqual(Array(packet.prefix(4)), [0xf4, 1, UInt8(assembled.count), UInt8(name.utf8.count)])
+                XCTAssertLessThanOrEqual(packet.count, 10)
+                assembled.append(packet.dropFirst(4))
+            }
+            XCTAssertEqual(assembled, Data(name.utf8))
+            var reader = RelayShortcut.Reader()
+            var result: String?
+            for i in stride(from: 0, to: assembled.count, by: 8) {
+                XCTAssertEqual(reader.query, Data([0xf4, 0, UInt8(i)]))
+                var packet = Data([0xf4, 1, UInt8(i), UInt8(assembled.count)])
+                packet += assembled.dropFirst(i).prefix(8)
+                packet += Data(repeating: 0, count: 12-packet.count)
+                XCTAssertNil(try reader.accept(packet))
+                packet[1] = 0
+                result = try reader.accept(packet)
+            }
+            XCTAssertEqual(result, name)
+        }
+        for name in ["", " test", "test ", "☀️", "a\nb", String(repeating: "a", count: 49)] {
+            XCTAssertThrowsError(try RelayShortcut.packets(for: name))
+        }
+        var reader = RelayShortcut.Reader()
+        XCTAssertThrowsError(try reader.accept(Data([0xf4,0,1,4])+Data(repeating: 0, count: 8)))
+        XCTAssertThrowsError(try reader.accept(Data()))
+    }
+
+    func testLaunchOnlyReceiptAcknowledgesScheduling() async throws {
+        var ledger = RelayCommandCompletion(sequence: 0)
+        let packet = try XCTUnwrap(ledger.enqueue(Data([16,1]), revision: 1, now: 0, estimatedFinish: 1, protocolVersion: 3))
+        XCTAssertEqual(packet, Data([0xf2,1,0,0,0,16,1]))
+        let reply = try XCTUnwrap(RelayCommandCompletion.Reply(Data([3,0,1,0,0,0,0,0,0,0,12,0])))
+        XCTAssertTrue(ledger.receive(reply)?.success == true)
+        XCTAssertNil(ledger.enqueue(Data([16,0]), revision: 2, now: 1, estimatedFinish: 2, protocolVersion: 3))
+    }
+
     func testHardwareMigration() async {
         XCTAssertEqual(Hardware.restored(saved: nil, paired: false, name: "ESP32 Agent"), .unibrows)
         XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "AgentRelay2KB"), .unibrows)
