@@ -7,15 +7,39 @@ extension AppModel {
     @available(iOS 27.0, *)
     var ownCapture: ScreenCaptureFeed? { ownCaptureSource as? ScreenCaptureFeed }
 
-    var canChangeHardware: Bool {
-        !MockMode.on && !board.updatingRelay && board.relay?.configuring != true && !firmware.busy && !startingAgent && !agent.running && !recorder.busy && !calibrator.busy
+    // Query the owners at the time of the tap. Their individual @Published
+    // properties do not publish changes through the parent AppModel.
+    var hardwareChangeBlock: String? {
+        if board.updatingRelay || firmware.busy {
+            return String(localized: "Wait for the firmware update to finish, then try again.")
+        }
+        if board.switchPending || board.relay?.configuring == true {
+            return String(localized: "The relay is applying a setting. Try again in a few seconds.")
+        }
+        if startingAgent || agent.running {
+            return String(localized: "Stop the current task before switching hardware.")
+        }
+        if recorder.busy {
+            return String(localized: "Finish recording or processing the demonstration before switching hardware.")
+        }
+        if calibrator.busy {
+            return String(localized: "Wait for pointer calibration to finish, then try again.")
+        }
+        return nil
     }
 
-    func selectHardware(_ hardware: Hardware) {
-        guard canChangeHardware else { return }
+    var canChangeHardware: Bool { !MockMode.on && hardwareChangeBlock == nil }
+
+    /// Only a successful selection may dismiss the sheet or advance setup.
+    func selectHardware(_ hardware: Hardware) -> HardwareNotice? {
+        if let reason = hardwareChangeBlock { return .busy(reason) }
+        if MockMode.on {
+            board.prepareHardwareAfterDemo(hardware)
+            return .restart(hardware)
+        }
         board.selectHardware(hardware)
         if hardware == .unibrows {
-            guard screen.source !== relayCapture else { return }
+            guard screen.source !== relayCapture else { return nil }
             prewarmJob?.cancel()
             captureBackend = .onDevice
             screen.select(relayCapture, frames: relayCapture.$frame)
@@ -25,6 +49,7 @@ extension AppModel {
             relayCapture.stop()
             setCaptureBackend(CaptureBackend.current)
         }
+        return nil
     }
 
     /// Settings › Screen source. Only between runs; a phone or build without the support stays on AirPlay.

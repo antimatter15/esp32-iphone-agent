@@ -270,6 +270,24 @@ enum RelayReconnect: Equatable {
         }
     }
 
+    /// Demo sessions have no Bluetooth central. Save the real selection for
+    /// the next launch without ever sending commands through a simulated link.
+    static let resumeSetupKey = "resumeHardwareSetupAfterDemo"
+
+    func prepareHardwareAfterDemo(_ selection: Hardware, defaults: UserDefaults = .standard) {
+        guard mock else { return }
+        let saved = Hardware.restored(saved: defaults.string(forKey: Hardware.key),
+                                      paired: defaults.string(forKey: Self.pairedKey) != nil,
+                                      name: defaults.string(forKey: BoardName.key) ?? "")
+        if saved != selection {
+            defaults.removeObject(forKey: Self.pairedKey)
+            defaults.set(selection.title, forKey: BoardName.key)
+        }
+        defaults.set(selection.rawValue, forKey: Hardware.key)
+        defaults.set(true, forKey: Self.resumeSetupKey)
+        defaults.set(false, forKey: MockMode.key)
+    }
+
     func selectHardware(_ selection: Hardware) {
         guard !mock, !updatingRelay else { return }
         if selection != hardware {

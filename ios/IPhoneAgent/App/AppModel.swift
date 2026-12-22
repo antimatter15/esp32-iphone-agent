@@ -725,6 +725,15 @@ import os
     /// The character's mood right now.
     var mood: Mood { runMood ?? (board.connected ? .idle : .sleeping) }
 
+    /// A stored selection and a successful connection are distinct. Never expose the trial's internal ID.
+    var savedModelName: String? {
+        guard modelReady else { return nil }
+        if settings.provider == .handsyTrial {
+            return Trial.shared.keyed ? String(localized: "Manina AI Plan") : ModelProvider.handsyTrial.title
+        }
+        return settings.currentModel ?? (settings.isConfigured ? String(localized: "Auto") : nil)
+    }
+
     /// The model endpoint is filled in (demo data simulates one).
     var modelReady: Bool {
         MockMode.on || (settings.isConfigured && settings.currentModel != nil
@@ -801,12 +810,8 @@ import os
 
     func pingLLM() async {
         guard modelTestStarted == nil else { return }
+        if MockMode.on { return say("Skipped model test in demo mode") }
         if settings.provider == .handsyTrial { _ = await Trial.shared.refresh(); return }  // free line: status, never a run
-        if MockMode.on {
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            modelOK = true
-            return say("LLM ok (demo data)")
-        }
         guard AIConsent.granted(settings.baseURL) else {
             modelOK = false
             modelError = String(localized: "Tap \"Allow sending to \(AIConsent.host(settings.baseURL))…\" above first.")

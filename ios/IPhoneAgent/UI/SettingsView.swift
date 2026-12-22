@@ -17,13 +17,14 @@ struct SettingsView: View {
         let captureAvailable = CaptureBackend.onDeviceAvailable && board.hardware == .esp32
         NavigationStack {
             List {
+                if MockMode.on { DemoModeSection(app: app) }
                 HeaderSection {
                     NavigationLink { ModelSettingsView(app: app, settings: settings) } label: {
-                        row("Model", "brain", .pink, value: app.modelReady ? modelName : nil)
+                        row("Model", "brain", .pink, value: app.savedModelName)
                     }
                     NavigationLink { BoardSettingsView(app: app, board: board) } label: {
                         row("Board", "cable.connector", .blue,
-                            value: board.connected ? "\(board.name) · \(Firmware.version(of: board.status))" : String(localized: "Not connected"))
+                            value: MockMode.on ? String(localized: "Simulated") : board.connected ? "\(board.name) · \(Firmware.version(of: board.status))" : String(localized: "Not connected"))
                     }
                     NavigationLink { HealthCheckView(check: app.healthCheck) } label: {
                         SettingsLabel(title: "Check Up", symbol: "stethoscope", color: .teal)
@@ -192,15 +193,6 @@ struct SettingsView: View {
                 }
             }
         }
-    }
-
-    /// What the user picked, never the free line's internal model id (manina-agent).
-    private var modelName: String {
-        if MockMode.on { return "Demo" }
-        if settings.provider == .handsyTrial {
-            return Trial.shared.keyed ? String(localized: "Manina AI Plan") : ModelProvider.handsyTrial.title
-        }
-        return settings.currentModel ?? String(localized: "Auto")
     }
 
     private func row(_ title: LocalizedStringKey, _ symbol: String, _ color: Color, value: String?) -> some View {
@@ -481,13 +473,17 @@ struct BoardSettingsView: View {
 
     var body: some View {
         List {
-            if !MockMode.on {
-                Button { choosing = true } label: {
-                    Labeled { Text(verbatim: board.hardware.title) } label: { Text("Hardware") }
+            Button { choosing = true } label: {
+                HStack {
+                    Label("Hardware", systemImage: "cpu")
+                    Spacer()
+                    Text(verbatim: MockMode.on ? "Demo" : board.hardware.title)
+                    Image(systemName: "chevron.right").font(.caption.bold())
                 }
-                .disabled(!app.canChangeHardware)
-                .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
+            .accessibilityIdentifier("choose-board-hardware")
+            .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
             Section {
                 HStack(spacing: Space.l) {
                     AgentFace(mood: board.connected ? .idle : .sleeping).frame(width: 52, height: 58)
@@ -617,5 +613,29 @@ struct BoardSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await app.refreshHotspot() }
         .task(id: board.connected) { stuck = false; stuck = await BoardRepairHint.wait(connected: board.connected) }
+    }
+}
+
+/// Demo data takes effect at launch, independently of the saved endpoint and key.
+struct DemoModeSection: View {
+    @ObservedObject var app: AppModel
+    @State private var choosing = false
+    @AppStorage(MockMode.key) private var demoData = false
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: Space.s) {
+                Label("Demo mode is on", systemImage: "theatermasks").font(.headline)
+                Text("Tasks and hardware are simulated. Your saved model isn’t used or tested in this mode.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if !demoData {
+                    Text("Quit and reopen Uni Manina to finish leaving demo mode.")
+                        .font(.subheadline.weight(.medium))
+                }
+            }.padding(.vertical, Space.xs)
+            Button(demoData ? "Leave Demo and Choose Hardware" : "Choose Hardware") { choosing = true }
+                .accessibilityIdentifier("demo-choose-hardware")
+                .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
+        }
     }
 }

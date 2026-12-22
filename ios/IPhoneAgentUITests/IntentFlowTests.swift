@@ -95,6 +95,55 @@ final class IntentFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Connect ESP32 Agent"].exists)
     }
 
+    @MainActor func testLeaveDemoFromHardwarePicker() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let common = ["-onboarded", "YES", "-sharePrivacyAsked", "YES", "-acceptedDisclaimer", "YES",
+                      "-modelProvider", "others", "-model", "Saved Vision", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = common + ["-demoData", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["open-sidebar"].waitForExistence(timeout: 15))
+        openSettings(app)
+        let leave = app.buttons["demo-choose-hardware"]
+        XCTAssertTrue(leave.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Saved Vision'")).count > 0
+                      || app.staticTexts["Saved Vision"].exists)
+        leave.tap()
+        let relay = app.buttons["hardware-unibrows"]
+        XCTAssertTrue(relay.waitForExistence(timeout: 5))
+        XCTAssertTrue(relay.isEnabled)
+        relay.tap()
+        XCTAssertTrue(relay.isSelected)
+        app.buttons["Leave Demo and Use Unibrows"].tap()
+        XCTAssertTrue(app.alerts["Reopen Uni Manina"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        app.terminate()
+        app.launchArguments = common
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connect Unibrows"].waitForExistence(timeout: 15))
+    }
+
+    @MainActor func testChooseUnibrowsOnDemoWelcome() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-onboarded", "NO", "-sharePrivacyAsked", "YES",
+                               "-acceptedDisclaimer", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["welcome-next"].waitForExistence(timeout: 15))
+        app.buttons["welcome-next"].tap()
+        let relay = app.buttons["hardware-unibrows"]
+        XCTAssertTrue(relay.waitForExistence(timeout: 5))
+        XCTAssertTrue(relay.isEnabled)
+        relay.tap()
+        XCTAssertTrue(relay.isSelected)
+        app.buttons["welcome-skip"].tap()
+        app.buttons["welcome-start"].tap()
+        let confirm = app.buttons["Leave Demo and Use Unibrows"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.alerts["Reopen Uni Manina"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testHardwarePickerAndSwitch() {
         continueAfterFailure = false
         let app = XCUIApplication()

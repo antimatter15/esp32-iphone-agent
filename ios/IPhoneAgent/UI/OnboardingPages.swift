@@ -25,11 +25,9 @@ struct ConnectPage: View {
                        message: wireless
                        ? "Power your board from a USB charger and keep it nearby. Tap Pair when iOS asks."
                        : "Plug your board into the USB-C port. Tap Pair when iOS finds it over Bluetooth.")
-            if !MockMode.on {
-                Button("Change hardware") { choosing = true }
-                    .disabled(!app.canChangeHardware)
-                    .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
-            }
+            Button("Change hardware") { choosing = true }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
             if !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
             Panel {
                 switch board.state {
@@ -560,7 +558,8 @@ struct BrainPage: View {
     var body: some View {
         VStack(spacing: Space.xl) {
             PageHeader(mood: result == true ? .success : result == false ? .failure : .thinking,
-                       title: trialSetup ? "Test the connection" : "Choose a model", message: message)
+                       title: MockMode.on ? "Demo mode" : trialSetup ? "Test the connection" : "Choose a model",
+                       message: MockMode.on ? "Demo tasks skip your saved model. You can leave demo mode in Settings." : message)
             if MockMode.on {
                 Panel {
                     Label("Demo data simulates the model.", systemImage: "theatermasks")

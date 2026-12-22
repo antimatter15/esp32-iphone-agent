@@ -25,6 +25,8 @@ struct OnboardingView: View {
     @State private var lanRemember = true
     @State private var toBluetooth = false  // Connect page: the board was switched to Bluetooth (BluetoothSteps)
     @State private var hardware: Hardware
+    @State private var hardwareNotice: HardwareNotice?
+    @State private var demoChoice = false
 
     init(app: AppModel, board: BoardLink, feed: VideoFeed, settings: Settings, calibrator: AutoCalibrator,
          pointer: Pointer, start: SetupPage) {
@@ -51,6 +53,16 @@ struct OnboardingView: View {
         }
         .background((unibrows && scheme == .light ? Color(red: 0.967, green: 0.963, blue: 0.95) : Palette.grouped).ignoresSafeArea())
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9), value: page)
+        .alert(item: $hardwareNotice) { $0.alert }
+        .confirmationDialog("Demo mode is on", isPresented: $demoChoice, titleVisibility: .visible) {
+            Button("Leave Demo and Use \(hardware.title)") {
+                hardwareNotice = app.selectHardware(hardware)
+            }
+            Button("Continue with Demo") { advance() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("To connect real hardware, leave demo mode and reopen Uni Manina.")
+        }
         .onValueChange(of: page, initial: true) { _, now in Analytics.capture("setup_page", ["page": "\(now)"]) }
         .onValueChange(of: pageDone) { _, done in
             guard !unibrows, done, page != .welcome, page != .brain else { return }
@@ -248,6 +260,7 @@ struct OnboardingView: View {
             if calibrator.busy { return "Calibrating…" }
             if actReady { return "Calibrate" }
             return MockMode.on || calibrator.boardReady ? "Waiting for mirroring…" : "Waiting for the mouse…"
+        case .brain where MockMode.on: return "Continue with Demo"
         case .brain:
             if !needsTrialTest && app.modelOK == true { return "Start Using \(AppName.current)" }
             return testing ? "Testing…" : "Test Connection"
@@ -256,7 +269,7 @@ struct OnboardingView: View {
 
     var primaryEnabled: Bool {
         switch page {
-        case .welcome: return hardware == board.hardware || app.canChangeHardware
+        case .welcome: return true
         case .connect where unibrows: return board.connected && !board.switchPending && !board.updatingRelay
         case .connect: return !board.updatingRelay && !board.legacyRelay && (board.connected || (board.state == .poweredOn && !waiting))
         case .see: return unibrows || streaming || app.onDeviceCapture || (!onHotspot && (lanChoice ? !app.lanJoin.busy && !lanSSID.isEmpty : !app.join.busy && !app.lanJoin.busy))
@@ -280,7 +293,7 @@ struct OnboardingView: View {
             }
         case .act where !calibrator.pointerReady && !app.pointer.absolute:
             calibrator.calibrate(why: String(localized: "first setup"))
-        case .brain where needsTrialTest || app.modelOK != true:
+        case .brain where !MockMode.on && (needsTrialTest || app.modelOK != true):
             let revision = settings.configurationRevision
             testing = true
             Task {
@@ -290,10 +303,15 @@ struct OnboardingView: View {
                 if app.modelOK == true { Haptics.success() }
             }
         case .welcome:
-            app.selectHardware(hardware)
             settings.acceptedDisclaimer = true  // the button says Accept when the first-launch sheet was skipped
-            advance()
             accepted = true
+            if MockMode.on {
+                demoChoice = true
+            } else if let notice = app.selectHardware(hardware) {
+                hardwareNotice = notice
+            } else {
+                advance()
+            }
         default:
             advance()
         }

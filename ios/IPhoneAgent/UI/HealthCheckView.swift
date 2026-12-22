@@ -14,6 +14,12 @@ struct HealthCheckView: View {
                            fix: { check.apply($0); dismiss() },
                            again: { Task { await check.run(lookAtPointer: lookAtPointer) } },
                            send: { Task { await check.sendReport() } })
+            .safeAreaInset(edge: .top) {
+                if MockMode.on {
+                    Text("Demo results only. Your saved model and physical hardware haven’t been tested.")
+                        .font(.subheadline).padding().frame(maxWidth: .infinity).background(.bar)
+                }
+            }
             .navigationTitle("Check Up")
             .navigationBarTitleDisplayMode(.inline)
             .task { if autoStart && !check.running { await check.run(lookAtPointer: lookAtPointer) } }

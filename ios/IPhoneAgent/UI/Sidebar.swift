@@ -115,14 +115,12 @@ struct Sidebar: View {
         .accessibilityIdentifier(id)
     }
 
-    /// What the user picked, never the free line's internal model id.
     private var modelName: String? {
-        if MockMode.on { return "Demo" }
-        guard app.modelReady else { return nil }
-        if settings.provider == .handsyTrial {
-            return Trial.shared.keyed ? String(localized: "Manina AI Plan") : ModelProvider.handsyTrial.title
+        if MockMode.on {
+            guard let name = app.savedModelName else { return String(localized: "Demo mode") }
+            return String(localized: "Demo · \(name)")
         }
-        return settings.currentModel ?? String(localized: "Auto")
+        return app.savedModelName
     }
 
     private func newChat() {

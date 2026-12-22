@@ -249,7 +249,6 @@ struct HardwarePicker: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("hardware-" + choice.rawValue)
-                    .disabled(MockMode.on)
                 }
             }
             .padding(4)
@@ -266,10 +265,33 @@ struct HardwarePicker: View {
     }
 }
 
+enum HardwareNotice: Identifiable {
+    case busy(String), restart(Hardware)
+    var id: String { message }
+
+    private var message: String {
+        switch self {
+        case .busy(let reason): return reason
+        case .restart(let choice):
+            return String(localized: "Saved \(choice.title). Swipe up to close Uni Manina in the app switcher, then reopen it to connect. This session still uses demo data.")
+        }
+    }
+
+    var alert: Alert {
+        switch self {
+        case .busy:
+            return Alert(title: Text("Can’t switch right now"), message: Text(verbatim: message), dismissButton: .default(Text("OK")))
+        case .restart:
+            return Alert(title: Text("Reopen Uni Manina"), message: Text(verbatim: message), dismissButton: .default(Text("OK")))
+        }
+    }
+}
+
 /// Keep previews local until the user commits, including when a board is already paired.
 struct HardwareSheet: View {
     @ObservedObject var app: AppModel
     @State private var selection: Hardware
+    @State private var notice: HardwareNotice?
     init(app: AppModel) {
         self.app = app
         _selection = State(initialValue: app.board.hardware)
@@ -288,7 +310,10 @@ struct HardwareSheet: View {
                         .frame(height: 290)
                         .accessibilityHidden(true)
                     HardwarePicker(hardware: $selection)
-                    if selection != app.board.hardware && app.board.pairedID != nil {
+                    if MockMode.on {
+                        Text("Demo mode simulates an ESP32. Choose your device, then quit and reopen the app to use real hardware.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if selection != app.board.hardware && app.board.pairedID != nil {
                         Text("Switching disconnects the current device. It stays paired in iOS.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -301,13 +326,16 @@ struct HardwareSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .safeAreaInset(edge: .bottom) {
                 BottomBar {
-                    Button("Use \(selection.title)") {
-                        app.selectHardware(selection)
+                    Button(MockMode.on ? "Leave Demo and Use \(selection.title)" : "Use \(selection.title)") {
+                        if let result = app.selectHardware(selection) {
+                            notice = result
+                            return
+                        }
                         app.board.scan()
                         dismiss()
                     }
-                    .buttonStyle(BigButton(tint: Palette.ink, ink: Palette.background))
-                    .disabled(!app.canChangeHardware)
+                    .buttonStyle(BigButton(tint: Color(uiColor: .label), ink: Palette.background))
+                    .alert(item: $notice) { $0.alert }
                 }
             }
         }

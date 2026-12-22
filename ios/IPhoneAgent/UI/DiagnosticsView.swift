@@ -14,7 +14,7 @@ struct DiagnosticsView: View {
             HeaderSection("Tests") {
                 test("BLE bench (256 KB)", "speedometer") { await app.bench() }
                 test("Snap latency", "camera.viewfinder") { await app.snapTest() }
-                test("LLM ping", "bolt") { await app.pingLLM() }
+                if !MockMode.on { test("LLM ping", "bolt") { await app.pingLLM() } }
                 test("Background test (10 min)", "moon.zzz") { await app.backgroundTest() }
                 Button { export() } label: { Label("Export traces", systemImage: "square.and.arrow.up") }
             }

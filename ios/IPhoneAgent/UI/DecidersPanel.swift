@@ -151,7 +151,7 @@ struct DecidersPanel: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title(decider)).foregroundStyle(.primary).lineLimit(1)
             HStack(spacing: Space.xs) {
-                if decider == .model { connection }
+                if decider == .model && !MockMode.on { connection }
                 Text(verbatim: decider == .jev ? jevName : modelName).lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.right").font(.caption.bold())
             }

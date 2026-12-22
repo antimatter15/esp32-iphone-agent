@@ -8,6 +8,12 @@ On the second welcome screen, tap **Unibrows** or **ESP32 Agent** to preview the
 
 New installs start with Unibrows. For an ESP32 Agent, select that board and follow the USB and Screen Mirroring instructions. The ESP32 Agent keeps its own screen source preference on supported builds.
 
+## Leaving Demo mode
+
+Demo mode simulates both the hardware and task runs. Saving a model keeps your choice but does not leave Demo. Earlier builds could show a successful connection test in Demo without contacting the provider.
+
+In **Settings**, tap **Leave Demo and Choose Hardware**, select **Unibrows**, then tap **Leave Demo and Use Unibrows**. Swipe Uni Manina away in the app switcher and reopen it to start Bluetooth setup. Your model settings stay saved. Use **Settings → Model → Test Connection** after leaving Demo to check your provider.
+
 ## First run with Unibrows
 
 1. Stop any active task in the original Unibrows app. On older firmware, choose **Do nothing** under **Device → On power up** in Unibrows and close it before waking the relay. This prevents a background connection from switching to the keyboard and opening Spotlight before Manina can connect.

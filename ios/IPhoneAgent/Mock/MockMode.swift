@@ -55,7 +55,6 @@ extension AppModel {
         }
         hotspotSSID = "ESP32Agent-7C3E"
         mockMirroring = true
-        modelOK = true
         if feed.frame == nil { showMockFrame() }
         board.updateStatus(Self.status(up: 812_000, n: 0, mirroring: true))
         if !pointer.calibrated { pointer.mockCalibrated(quality: 0.006) }

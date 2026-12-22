@@ -137,7 +137,7 @@ struct RelayConnectPage: View {
             if phase != .updating && phase != .switching {
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.xl))
                 layout { links }
-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.semibold))
             }
         }
         .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
@@ -154,10 +154,12 @@ struct RelayConnectPage: View {
     }
 
     @ViewBuilder private var links: some View {
-        Button("Change hardware") { choosing = true }
-            .disabled(!app.canChangeHardware)
-            .frame(minHeight: 44)
-        Button("Connection help") { help = true }.frame(minHeight: 44)
+        Button { choosing = true } label: {
+            Text("Change hardware").frame(minHeight: 44).contentShape(Rectangle())
+        }
+        Button { help = true } label: {
+            Text("Connection help").frame(minHeight: 44).contentShape(Rectangle())
+        }
     }
 
     @ViewBuilder private var connection: some View {

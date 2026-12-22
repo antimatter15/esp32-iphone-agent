@@ -155,6 +155,39 @@ import CoreBluetooth
         }
     }
 
+    func testDemoExitKeepsModelAndMatchingHardwarePairing() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let board = BoardLink(mock: true)
+        let saved = UUID().uuidString
+        defaults.set(true, forKey: MockMode.key)
+        defaults.set(saved, forKey: "pairedBoard")
+        defaults.set("unibrows", forKey: Hardware.key)
+        defaults.set("my-vision-model", forKey: "model")
+        board.prepareHardwareAfterDemo(.unibrows, defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: MockMode.key))
+        XCTAssertTrue(defaults.bool(forKey: BoardLink.resumeSetupKey))
+        XCTAssertEqual(defaults.string(forKey: "pairedBoard"), saved)
+        XCTAssertEqual(defaults.string(forKey: "model"), "my-vision-model")
+        XCTAssertEqual(board.hardware, .esp32)
+        board.prepareHardwareAfterDemo(.esp32, defaults: defaults)
+        XCTAssertNil(defaults.string(forKey: "pairedBoard"))
+        XCTAssertEqual(defaults.string(forKey: Hardware.key), "esp32")
+    }
+
+    func testSwitchChecksCurrentActivityAtCommit() {
+        let app = AppModel.shared
+        let wasStarting = app.startingAgent
+        defer { app.startingAgent = wasStarting }
+        app.startingAgent = true
+        let before = app.board.hardware
+        XCTAssertNotNil(app.selectHardware(before == .esp32 ? .unibrows : .esp32))
+        XCTAssertEqual(app.board.hardware, before)
+        app.startingAgent = false
+        XCTAssertNil(app.hardwareChangeBlock)
+    }
+
     func testHardwareMigration() async {
         XCTAssertEqual(Hardware.restored(saved: nil, paired: false, name: "ESP32 Agent"), .unibrows)
         XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "AgentRelay2KB"), .unibrows)

@@ -217,7 +217,13 @@ struct RootView: View {
     private func setUp() {
         privacyAsked = true
         BoardQuestion.skipIfOnboarded(settings.onboarded)  // set up before the board question: never asked
-        if !settings.onboarded && app.setupPage == nil { app.setupPage = .welcome }
+        guard app.setupPage == nil else { return }
+        if !MockMode.on && UserDefaults.standard.bool(forKey: BoardLink.resumeSetupKey) {
+            UserDefaults.standard.removeObject(forKey: BoardLink.resumeSetupKey)
+            app.setupPage = settings.acceptedDisclaimer || settings.onboarded ? .connect : .welcome
+        } else if !settings.onboarded {
+            app.setupPage = .welcome
+        }
     }
 }
 

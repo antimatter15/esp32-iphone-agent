@@ -12,6 +12,7 @@ struct ModelSettingsView: View {
 
     var body: some View {
         Form {
+            if MockMode.on { DemoModeSection(app: app) }
             if Trial.available {
                 DecidersPanel(settings: settings, inForm: true)
             } else {
@@ -26,24 +27,26 @@ struct ModelSettingsView: View {
             Section {
                 NavigationLink { ToolsView() } label: { ToolsRowLabel() }
             }
-            Section {
-                Button {
-                    testing = true
-                    Task { await app.pingLLM(); testing = false }
-                } label: {
-                    HStack {
-                        Text("Test Connection")
-                        Spacer()
-                        if testing { ProgressView() } else if let ok = app.modelOK {
-                            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                .foregroundStyle(ok ? Palette.ok : Palette.stop)
+            if !MockMode.on {
+                Section {
+                    Button {
+                        testing = true
+                        Task { await app.pingLLM(); testing = false }
+                    } label: {
+                        HStack {
+                            Text("Test Connection")
+                            Spacer()
+                            if testing { ProgressView() } else if let ok = app.modelOK {
+                                Image(systemName: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                                    .foregroundStyle(ok ? Palette.ok : Palette.stop)
+                            }
                         }
                     }
-                }
-                .disabled(testing || !app.modelReady)
-                if app.modelTestStarted != nil || app.modelTestSeconds != nil { ModelTestTimingView(app: app) }  // no empty row
-                if let error = app.modelError {
-                    Text(verbatim: error).font(.footnote).foregroundStyle(Palette.stop)
+                    .disabled(testing || !app.modelReady)
+                    if app.modelTestStarted != nil || app.modelTestSeconds != nil { ModelTestTimingView(app: app) }  // no empty row
+                    if let error = app.modelError {
+                        Text(verbatim: error).font(.footnote).foregroundStyle(Palette.stop)
+                    }
                 }
             }
             HeaderSection {
