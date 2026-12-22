@@ -10,6 +10,9 @@ enum Disclaimer {
 /// 1 · Connect the board: Bluetooth permission, scan, pair (automatically only when one board is found once the scan has
 /// listened a few seconds; several: the user picks one by name, nearest first).
 struct ConnectPage: View {
+    @ObservedObject var app: AppModel
+    @State private var choosing = false
+    private var unibrows: Bool { board.hardware == .unibrows }
     @ObservedObject var board: BoardLink
     @Binding var toBluetooth: Bool  // switched to Bluetooth on this page: BluetoothSteps instead of the offer
     @State private var stuck = false
@@ -19,8 +22,18 @@ struct ConnectPage: View {
     var body: some View {
         VStack(spacing: Space.xl) {
             PageHeader(mood: board.connected ? .success : board.scanning ? .listening : .sleeping,
-                       title: "Connect Unibrows",
-                       message: "Power on your relay and enable AssistiveTouch. Choose AgentRelay2KB for typing. Tap Pair if iOS asks.")
+                       title: unibrows ? "Connect Unibrows" : "Connect ESP32 Agent",
+                       message: unibrows
+                       ? "Wake your relay and turn on AssistiveTouch. Choose AgentRelay2KB for typing. Tap Pair if iOS asks."
+                       : wireless
+                       ? "Power your board from a USB charger and keep it nearby. Tap Pair when iOS asks."
+                       : "Plug your board into the USB-C port. Tap Pair when iOS finds it over Bluetooth.")
+            if !MockMode.on {
+                Button("Change hardware") { choosing = true }
+                    .disabled(!app.canChangeHardware)
+                    .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
+            }
+            if !unibrows && !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
             Panel {
                 switch board.state {
                 case .unauthorized:
@@ -42,9 +55,12 @@ struct ConnectPage: View {
                 LightningAdvice(board: board, toBluetooth: $toBluetooth)
             }
 
+            if !unibrows && !board.connected { FirmwareLinks() }
             if !board.connected && !MockMode.on { DemoOffer() }
         }
         .onAppear { board.scan(); autoPair() }
+        .onValueChange(of: board.hardware) { toBluetooth = false }
+        .onValueChange(of: choosing) { if !choosing { autoPair() } }
         .onValueChange(of: board.state) { _, s in if s == .poweredOn { board.scan() } }
         .onValueChange(of: board.found) { autoPair() }
         // a lone board is paired once the scan has listened long enough for others to show (BoardPick.sole)
@@ -58,7 +74,7 @@ struct ConnectPage: View {
 
     /// Only one board nearby, after the scan listened `BoardPick.settle` s: pair it without asking. Never one of several.
     private func autoPair() {
-        guard board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
+        guard !choosing, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
               let f = BoardPick.sole(board.found, scanAge: now() - board.scanStarted) else { return }
         board.pair(f.id)
     }
@@ -94,11 +110,12 @@ struct ConnectPage: View {
         }
         if board.pairingLost {
             // Short: a long warning pushed the button off small screens.
-            Text("Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
+            Text(unibrows ? "Pairing failed. Wake your relay and try pairing again."
+                 : "Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
                 .font(.footnote).foregroundStyle(Palette.warning).lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.top, Space.s)
         } else if !board.connected || (board.signalStrength ?? 0) < -80 {
-            Text((board.signalStrength ?? 0) < -80
+            Text(!unibrows ? "Keep the board powered and close to your phone." : (board.signalStrength ?? 0) < -80
                  ? "Move your relay closer to the phone."
                  : "If your relay is off, wake it and scan again.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, Space.s)
@@ -108,7 +125,7 @@ struct ConnectPage: View {
                 Text(verbatim: board.lastError).font(.footnote).foregroundStyle(Palette.warning).lineLimit(2)
             }
         }
-        BoardRepairHint(board: board, stuck: stuck).padding(.top, Space.s)
+        if !unibrows { BoardRepairHint(board: board, stuck: stuck).padding(.top, Space.s) }
     }
 }
 
@@ -281,7 +298,7 @@ struct SeePage: View {
                            : lanChoice
                            ? "Screen Mirroring goes to the board over your Wi-Fi network."
                            : "Screen Mirroring goes to the board over its own Wi-Fi.")
-            if CaptureBackend.onDeviceAvailable && board.relay == nil {
+            if CaptureBackend.onDeviceAvailable && board.hardware == .esp32 {
                 VStack(alignment: .trailing, spacing: Space.xs) {  // the tag sits over the right segment, Screen Recording
                 RecommendedTag()
                 Picker("Screen Source", selection: Binding(get: { app.captureBackend }, set: { app.setCaptureBackend($0) })) {
@@ -293,9 +310,12 @@ struct SeePage: View {
                 .accessibilityIdentifier("setup-capture-backend")
                 }
             }
-            if app.onDeviceCapture {
+            if board.hardware == .unibrows {
                 Label("When a task starts, choose Uni Manina and tap Start Broadcast. To stop, use the red recording indicator. Screenshots go to your selected model.",
                       systemImage: "record.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if app.onDeviceCapture {
+                Label("Allow screen recording when iOS asks at the start of a task.", systemImage: "record.circle")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if DeviceCaps.hasCellular {
                 Picker("Network", selection: $lanChoice) {

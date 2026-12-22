@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Only the last frame contains setup controls. Moving through the illustration never grants consent.
+/// Hardware previews are local to setup. Only the final action changes pairing and grants consent.
 struct WelcomePage: View {
     let accepted: Bool
-    let boardQuestion: BoardQuestionPanel?
+    @Binding var hardware: Hardware
     let primaryTitle: LocalizedStringKey
     let primaryEnabled: Bool
     let primary: () -> Void
@@ -18,8 +18,8 @@ struct WelcomePage: View {
     @State private var drag: Double = 0
 
     private static let frames: [(title: LocalizedStringKey, detail: LocalizedStringKey)] = [
-        ("Meet Uni Manina", "You start the task. Manina uses your Unibrows relay to tap and type."),
-        ("Your Unibrows relay", "Turn on the relay and AssistiveTouch. Keep the original Unibrows app idle while using Uni Manina."),
+        ("Meet Uni Manina", "You choose the task. Manina uses a small device to tap and type on your iPhone."),
+        ("Choose your hardware", ""),
         ("What the AI sees", "With your permission, your AI provider receives your task and a screenshot at each step."),
         ("Set up Manina", "Connect your board, then set up screen sharing, the pointer and your AI model.")
     ]
@@ -35,7 +35,7 @@ struct WelcomePage: View {
                 header
                 ScrollView {
                     VStack(spacing: 0) {
-                        WelcomeStage(progress: progress, moving: !still && phase == .active)
+                        WelcomeStage(progress: progress, moving: !still && phase == .active, selection: hardware == .unibrows ? 0 : 1)
                             .frame(height: stageHeight(proxy.size))
                             .accessibilityHidden(true)
                         indicator
@@ -46,6 +46,7 @@ struct WelcomePage: View {
                                 ForEach(0..<last, id: \.self) { index in
                                     caption(index)
                                         .opacity(max(0, 1 - 2 * abs(progress - Double(index))))
+                                        .allowsHitTesting(index == page)
                                         .accessibilityHidden(index != page)
                                 }
                             }
@@ -89,7 +90,7 @@ struct WelcomePage: View {
     }
 
     private func stageHeight(_ size: CGSize) -> CGFloat {
-        let fraction = typeSize.isAccessibilitySize ? 0.2 : handoff ? 0.37 : 0.51
+        let fraction = typeSize.isAccessibilitySize ? 0.2 : handoff ? 0.33 : 0.46
         return min(size.width * 1.1, min(510, max(160, size.height * fraction)))
     }
 
@@ -137,12 +138,16 @@ struct WelcomePage: View {
     private func caption(_ index: Int) -> some View {
         VStack(spacing: Space.m) {
             Text(Self.frames[index].title)
-                .font(.largeTitle.bold())
+                .font(index == 1 ? .title.bold() : .largeTitle.bold())
                 .tracking(-0.9)
                 .accessibilityAddTraits(.isHeader)
-            Text(Self.frames[index].detail)
-                .font(.body)
-                .foregroundStyle(.secondary)
+            if index == 1 {
+                HardwarePicker(hardware: $hardware)
+            } else {
+                Text(Self.frames[index].detail)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 350)
@@ -152,7 +157,19 @@ struct WelcomePage: View {
 
     private var setup: some View {
         VStack(spacing: Space.l) {
-            if let boardQuestion { boardQuestion } else { caption(last) }
+            caption(last)
+            Button { select(1) } label: {
+                HStack {
+                    Text(verbatim: hardware.title).font(.headline)
+                    Spacer()
+                    Text("Change hardware").font(.subheadline)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .padding(.horizontal, Space.m)
+                .frame(minHeight: 48)
+                .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
+            }
+            .accessibilityIdentifier("change-hardware")
             Panel {
                 if accepted {
                     DisclosureGroup {
@@ -195,5 +212,105 @@ struct WelcomePage: View {
             page = index
         }
         Haptics.tick()
+    }
+}
+
+struct HardwarePicker: View {
+    @Binding var hardware: Hardware
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Namespace private var highlight
+
+    var body: some View {
+        VStack(spacing: Space.m) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+            layout {
+                ForEach(Hardware.allCases) { choice in
+                    let selected = hardware == choice
+                    Button {
+                        guard !selected else { return }
+                        Haptics.tick()
+                        let still = reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled
+                        withAnimation(still ? nil : .spring(response: 0.56, dampingFraction: 0.83)) { hardware = choice }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if selected { Image(systemName: "checkmark").font(.caption.bold()) }
+                            Text(verbatim: choice.title).font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(selected ? Palette.background : Palette.ink)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background {
+                            if selected {
+                                Capsule().fill(Palette.ink).matchedGeometryEffect(id: "choice", in: highlight)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("hardware-" + choice.rawValue)
+                    .disabled(MockMode.on)
+                }
+            }
+            .padding(4)
+            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 27))
+            Text(hardware == .unibrows
+                 ? "A wireless relay with a stop button. Share your screen using ReplayKit."
+                 : "A USB-powered board that connects over Bluetooth and uses Screen Mirroring.")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .transaction { $0.animation = nil }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Keep previews local until the user commits, including when a board is already paired.
+struct HardwareSheet: View {
+    @ObservedObject var app: AppModel
+    @State private var selection: Hardware
+    init(app: AppModel) {
+        self.app = app
+        _selection = State(initialValue: app.board.hardware)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Space.l) {
+                    WelcomeStage(progress: 1, moving: !reduceMotion && phase == .active && !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                 selection: selection == .unibrows ? 0 : 1)
+                        .frame(height: 290)
+                        .accessibilityHidden(true)
+                    HardwarePicker(hardware: $selection)
+                    if selection != app.board.hardware && app.board.pairedID != nil {
+                        Text("Switching disconnects the current device. It stays paired in iOS.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, Space.xl)
+                .padWidth(420)
+            }
+            .navigationTitle("Choose your hardware")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .safeAreaInset(edge: .bottom) {
+                BottomBar {
+                    Button("Use \(selection.title)") {
+                        app.selectHardware(selection)
+                        app.board.scan()
+                        dismiss()
+                    }
+                    .buttonStyle(BigButton(tint: Palette.ink, ink: Palette.background))
+                    .disabled(!app.canChangeHardware)
+                }
+            }
+        }
+        .tint(Palette.ink)
     }
 }

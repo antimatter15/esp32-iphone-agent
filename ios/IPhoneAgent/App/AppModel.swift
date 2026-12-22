@@ -209,7 +209,7 @@ import os
     init() {
         let feed = VideoFeed()
         self.feed = feed
-        let backend = CaptureBackend.current
+        let backend: CaptureBackend = board.hardware == .unibrows ? .onDevice : CaptureBackend.current
         captureBackend = backend
         let screen = TaskScreen(source: feed, frames: feed.$frame)
         self.screen = screen
@@ -217,10 +217,11 @@ import os
             let board = self.board
             let capture = ScreenCaptureFeed(controlLink: { board.connected })
             ownCaptureSource = capture
-            if !MockMode.on && backend == .onDevice { screen.select(capture, frames: capture.$frame) }
+            if board.hardware == .esp32 && !MockMode.on && backend == .onDevice { screen.select(capture, frames: capture.$frame) }
         } else {
             ownCaptureSource = nil
         }
+        if board.hardware == .unibrows { screen.select(relayCapture, frames: relayCapture.$frame) }
         DebugLog.write("capture: \(backend.rawValue) (\(CaptureBackend.support))")
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
@@ -321,15 +322,6 @@ import os
             if on { LocalNetworkPermission.granted = true }
         }
         board.onStatus = { [weak self] s in
-            if let self, self.board.relay != nil, self.screen.source !== self.relayCapture {
-                self.captureBackend = .onDevice
-                self.screen.select(self.relayCapture, frames: self.relayCapture.$frame)
-                self.board.commands.ownScreen = true
-                self.wifiVideo.stop()
-                DebugLog.write("capture: Unibrows ReplayKit ready")
-            } else if let self, self.board.relay == nil, self.screen.source === self.relayCapture {
-                self.setCaptureBackend(.airPlay)
-            }
             self?.statusRefreshError = nil
             self?.noteCLISession(BoardYield.cliSession(owner: s.owner), from: "status owner \(s.owner ?? "-")")
             let started = s.ap == "streaming" && self?.feed.mirroring == false

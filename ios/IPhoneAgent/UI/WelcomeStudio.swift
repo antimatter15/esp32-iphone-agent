@@ -7,6 +7,8 @@ import UIKit
     let camera = SCNNode()
     private let phone = StudioGeometry.phone()
     private let board = StudioGeometry.board()
+    private let relay = StudioGeometry.unibrows()
+    private var selection: Float = 0
     private let face = SCNNode()
     private let eyes = SCNNode()
     private let waves = SCNNode()
@@ -31,6 +33,7 @@ import UIKit
         root.addChildNode(camera)
         root.addChildNode(phone)
         root.addChildNode(board)
+        root.addChildNode(relay)
         root.addChildNode(face)
         root.addChildNode(waves)
         phone.addChildNode(cards)
@@ -120,7 +123,8 @@ import UIKit
         }
     }
 
-    func update(progress: Float, moving: Bool) {
+    func update(progress: Float, moving: Bool, selection: Float) {
+        self.selection = selection
         self.progress = progress
         if moving && display == nil {
             let link = CADisplayLink(target: self, selector: #selector(frame))
@@ -166,11 +170,17 @@ import UIKit
         eyes.position.y = 0.05 - 0.13 * action - 0.07 * settle
         let blink = abs(t.truncatingRemainder(dividingBy: 3.7) - 2.5)
         eyes.scale.y = max(0.09, min(1, blink * 10))
-        board.isHidden = link < 0.01
-        board.position = SCNVector3(1.73, -0.14 - bob, 0.56)
-        board.eulerAngles = SCNVector3(-0.17, -0.17, -0.14)
-        board.resize(link * 1.18)
-        board.opacity = CGFloat(min(1, 2 * link))
+        // Turn edge-on before swapping meshes so neither device cuts through the other.
+        for (index, device) in [relay, board].enumerated() {
+            let offset = Float(index) - selection
+            let away = min(1, 2 * abs(offset))
+            device.isHidden = link < 0.01 || away >= 1
+            device.position = SCNVector3(1.75 + 0.38 * offset, -0.08 - bob - 0.26 * away, 0.56 - away)
+            device.eulerAngles = SCNVector3(-0.18 + bob, -0.16 + 2 * bob + offset * 3.1,
+                                            (index == 0 ? -0.31 : -0.14) - offset * 0.26)
+            device.resize(link * (index == 0 ? 1.22 : 1.36) * (1 - 0.24 * away))
+            device.opacity = CGFloat(min(1, 2 * link) * min(1, 2 * (1 - away)))
+        }
         waves.position = SCNVector3(0.23, 0.12, 0.92)
         waves.opacity = CGFloat(max(0, link * 3 - 2))
         for (i, wave) in waves.childNodes.enumerated() {

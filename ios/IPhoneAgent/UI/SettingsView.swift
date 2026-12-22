@@ -14,7 +14,7 @@ struct SettingsView: View {
     var close: (() -> Void)?  // over the tabs (the gear): Done
 
     var body: some View {
-        let captureAvailable = CaptureBackend.onDeviceAvailable && board.relay == nil
+        let captureAvailable = CaptureBackend.onDeviceAvailable && board.hardware == .esp32
         NavigationStack {
             List {
                 HeaderSection {
@@ -477,13 +477,22 @@ struct BoardSettingsView: View {
     @State private var bluetoothSteps = false  // switched to Bluetooth here: the steps after it, ticked as they happen
     @State private var stuck = false  // not connected for a while: BoardRepairHint
 
+    @State private var choosing = false
+
     var body: some View {
         List {
+            if !MockMode.on {
+                Button { choosing = true } label: {
+                    Labeled { Text(verbatim: board.hardware.title) } label: { Text("Hardware") }
+                }
+                .disabled(!app.canChangeHardware)
+                .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
+            }
             Section {
                 HStack(spacing: Space.l) {
                     AgentFace(mood: board.connected ? .idle : .sleeping).frame(width: 52, height: 58)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: board.name.isEmpty ? BoardName.current : board.name).font(.headline)
+                        Text(verbatim: board.name.isEmpty ? board.hardware.title : board.name).font(.headline)
                         Text(board.connected ? "Connected" : board.pairedID != nil ? "Connecting…" : "Not paired")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -525,12 +534,12 @@ struct BoardSettingsView: View {
                         }
                     }
                     .disabled(board.scanning)
-                    BoardRepairHint(board: board, stuck: stuck)
+                    if board.hardware == .esp32 { BoardRepairHint(board: board, stuck: stuck) }
                 } header: {
                     Text("Nearby")
                 }
             }
-            if board.relay == nil {
+            if board.hardware == .esp32 {
                 HeaderSection {
                     if app.networkSwitched && board.status?.ap != "streaming" { MirroringRestartHint(app: app) }
                     if app.lanMode {
@@ -577,7 +586,7 @@ struct BoardSettingsView: View {
                 .sheet(isPresented: $lanSheet) { LanSheet(app: app) }
                 FirmwareSection(app: app, updater: app.firmware, board: board)
             }
-            if board.relay != nil {
+            if board.hardware == .unibrows && board.pairedID != nil {
                 Button("Forget in This App", role: .destructive) { board.forget() }
                     .disabled(app.agent.running || app.startingAgent)
             } else if board.pairedID != nil {

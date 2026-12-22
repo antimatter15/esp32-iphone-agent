@@ -2,7 +2,13 @@
 
 This is a local adaptation of [ESP32 iPhone Agent](https://github.com/onehumanbeing/esp32-iphone-agent) by Henry Yuan. The upstream [license](../LICENSE) and [credits](../NOTICE) remain in place. The Unibrows codecs come from AgentRelay at e78213c. Keep the combined source private unless you have permission to publish that code.
 
-## First run
+## Choose your hardware
+
+On the second welcome screen, tap **Unibrows** or **ESP32 Agent** to preview the device. Confirm your selection with **Get Started**. If you skip the intro, use **Change hardware** on the final screen. You can switch later from the connection screen or **Settings → Board → Hardware**. Switching drops the app’s remembered connection and scans for the selected type. It leaves iOS Bluetooth bonds intact.
+
+New installs start with Unibrows. For an ESP32 Agent, select that board and follow the USB and Screen Mirroring instructions. The ESP32 Agent keeps its own screen source preference on supported builds.
+
+## First run with Unibrows
 
 1. Stop any active task in the original Unibrows app. Both apps can observe the same BLE connection. Use one controller at a time.
 2. Wake the Unibrows nRF52 relay running 1.1 firmware. Turn on Bluetooth and AssistiveTouch on the phone. In Uni Manina allow Bluetooth access and follow setup.
@@ -13,7 +19,7 @@ This is a local adaptation of [ESP32 iPhone Agent](https://github.com/onehumanbe
 
 ## Implementation
 
-The app selects ReplayKit when a Unibrows relay completes its handshake. Original Manina boards retain their upstream capture paths. The Unibrows broadcast extension writes one protected JPEG at a time to a per-run App Group directory. The app removes this directory at cleanup. On iOS 26 the app requests continued processing for the run. Availability depends on the OS. The extension stops if the app stops renewing its lease.
+The app selects ReplayKit when you choose Unibrows. Original Manina boards retain their upstream capture paths. The Unibrows broadcast extension writes one protected JPEG at a time to a per-run App Group directory. The app removes this directory at cleanup. On iOS 26 the app requests continued processing for the run. Availability depends on the OS. The extension stops if the app stops renewing its lease.
 
 The Unibrows driver uses the FD40 service, FD41 binary commands and FD42 v3 receipts. The nRF52 FD43 encrypted read verifies pairing and identifies keyboard mode. Firmware 1.1.109 and later can send packed US keyboard text. A matching receipt confirms HID emission. The agent still needs screen evidence to verify an action.
 

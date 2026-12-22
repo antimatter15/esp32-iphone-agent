@@ -1,7 +1,27 @@
 import XCTest
+import CoreBluetooth
 @testable import IPhoneAgent
 
 @MainActor final class UnibrowsTests: XCTestCase {
+    func testHardwareMigration() async {
+        XCTAssertEqual(Hardware.restored(saved: nil, paired: false, name: "ESP32 Agent"), .unibrows)
+        XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "AgentRelay2KB"), .unibrows)
+        XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "Manina02"), .esp32)
+        XCTAssertEqual(Hardware.restored(saved: "esp32", paired: false, name: "AgentRelay2"), .esp32)
+    }
+
+    func testHardwareScanFilters() async {
+        let hid = CBUUID(string: "1812")
+        XCTAssertEqual(Hardware.esp32.scanServices, [BoardUUID.service])
+        XCTAssertEqual(Hardware.unibrows.scanServices, [UnibrowsLink.service, hid])
+        XCTAssertTrue(Hardware.unibrows.accepts(name: "AgentRelay2KB", services: [hid]))
+        XCTAssertTrue(Hardware.unibrows.accepts(name: "", services: [UnibrowsLink.service]))
+        XCTAssertFalse(Hardware.unibrows.accepts(name: "Mouse", services: [hid]))
+        XCTAssertFalse(Hardware.unibrows.accepts(name: "AgentRelay2", services: [BoardUUID.service]))
+        XCTAssertTrue(Hardware.esp32.accepts(name: "Custom", services: [BoardUUID.service]))
+        XCTAssertFalse(Hardware.esp32.accepts(name: "AgentRelay2KB", services: [hid, UnibrowsLink.service]))
+    }
+
     func testBoardIdentity() async {
         var status = BoardStatus()
         status.abs = 1

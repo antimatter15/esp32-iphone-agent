@@ -7,11 +7,31 @@ extension AppModel {
     @available(iOS 27.0, *)
     var ownCapture: ScreenCaptureFeed? { ownCaptureSource as? ScreenCaptureFeed }
 
+    var canChangeHardware: Bool {
+        !MockMode.on && !startingAgent && !agent.running && !recorder.busy && !calibrator.busy
+    }
+
+    func selectHardware(_ hardware: Hardware) {
+        guard canChangeHardware else { return }
+        board.selectHardware(hardware)
+        if hardware == .unibrows {
+            guard screen.source !== relayCapture else { return }
+            prewarmJob?.cancel()
+            captureBackend = .onDevice
+            screen.select(relayCapture, frames: relayCapture.$frame)
+            board.commands.ownScreen = true
+            wifiVideo.stop()
+        } else if screen.source === relayCapture {
+            relayCapture.stop()
+            setCaptureBackend(CaptureBackend.current)
+        }
+    }
+
     /// Settings › Screen source. Only between runs; a phone or build without the support stays on AirPlay.
     func setCaptureBackend(_ backend: CaptureBackend) {
-        guard !startingAgent, !agent.running, !recorder.busy, !calibrator.busy else { return }
+        guard board.hardware == .esp32, !startingAgent, !agent.running, !recorder.busy, !calibrator.busy else { return }
         let chosen: CaptureBackend = CaptureBackend.onDeviceAvailable ? backend : .airPlay
-        guard chosen != captureBackend else { return }
+        guard chosen != captureBackend || screen.source === relayCapture else { return }
         captureBackend = chosen
         UserDefaults.standard.set(chosen.rawValue, forKey: CaptureBackend.key)
         DebugLog.write("capture: switched to \(chosen.rawValue)")

@@ -1,6 +1,29 @@
 import CoreBluetooth
 import Foundation
 
+enum Hardware: String, CaseIterable, Identifiable {
+    case unibrows, esp32
+    var id: Self { self }
+    var title: String { self == .unibrows ? "Unibrows" : "ESP32 Agent" }
+    static let key = "selectedHardware"
+
+    // The first dual-protocol build remembered only the peripheral and its advertised name.
+    static func restored(saved: String?, paired: Bool, name: String) -> Self {
+        if let saved, let hardware = Self(rawValue: saved) { return hardware }
+        return paired && !name.hasPrefix("AgentRelay") ? .esp32 : .unibrows
+    }
+
+    @MainActor var service: CBUUID { self == .unibrows ? UnibrowsLink.service : BoardUUID.service }
+    @MainActor var discoveryServices: [CBUUID] { self == .unibrows ? [service, UnibrowsLink.info] : [service] }
+    @MainActor var scanServices: [CBUUID] { self == .unibrows ? [service, CBUUID(string: "1812")] : [service] }
+
+    @MainActor func accepts(name: String, services: [CBUUID]) -> Bool {
+        if services.contains(service) { return true }
+        // Some relay profiles advertise only HID. Never claim another nearby mouse or keyboard.
+        return self == .unibrows && name.hasPrefix("AgentRelay") && !services.contains(BoardUUID.service)
+    }
+}
+
 /// CoreBluetooth central for the board: scan, connect (bonding happens on the first `net` read), command
 /// writes, status / reply / video notifies. Reconnects on its own; restores state when iOS relaunches the app.
 @MainActor final class BoardLink: NSObject, ObservableObject, BoardTransport {
@@ -10,6 +33,7 @@ import Foundation
         let rssi: Int
     }
 
+    @Published private(set) var hardware: Hardware = .unibrows
     @Published private(set) var state: CBManagerState = .unknown
     @Published private(set) var found: [Found] = []
     @Published private(set) var scanning = false
@@ -119,7 +143,9 @@ import Foundation
         commands.boardStatus = { [weak self] in self?.currentStatus }
         pairedID = UserDefaults.standard.string(forKey: Self.pairedKey).flatMap(UUID.init)
         commands.transport = self
-        if mock { return }
+        if mock { hardware = .esp32; return }
+        hardware = Hardware.restored(saved: UserDefaults.standard.string(forKey: Hardware.key),
+                                     paired: pairedID != nil, name: BoardName.current)
         central = CBCentralManager(delegate: self, queue: .main, options: [
             CBCentralManagerOptionRestoreIdentifierKey: "iphone-agent-central",
             CBCentralManagerOptionShowPowerAlertKey: true,
@@ -164,13 +190,33 @@ import Foundation
         }
     }
 
+    func selectHardware(_ selection: Hardware) {
+        guard !mock else { return }
+        if selection != hardware {
+            stopScan()
+            switchPending = false
+            forget()
+            candidates.removeAll()
+            advertised.removeAll()
+            found = []
+            name = ""
+            lastError = ""
+            pairingLost = false
+            failures = 0
+            encryptFailures = 0
+            BoardName.seen(selection.title)
+            hardware = selection
+        }
+        UserDefaults.standard.set(selection.rawValue, forKey: Hardware.key)
+    }
+
     func scan() {
         guard state == .poweredOn, !mock, !connected, !connecting, !linking else { return }
         found = []
         lastError = ""
         scanning = true
         scanStarted = now()
-        central.scanForPeripherals(withServices: [BoardUUID.service,UnibrowsLink.service,CBUUID(string:"1812")], options: nil)
+        central.scanForPeripherals(withServices: hardware.scanServices, options: nil)
         log("BLE scanning for board service")
         scanDeadline?.cancel()
         scanDeadline = Task { [weak self] in
@@ -181,8 +227,8 @@ import Foundation
             }
         }
         // A board already connected by another app may no longer advertise.
-        for p in central.retrieveConnectedPeripherals(withServices: [BoardUUID.service,UnibrowsLink.service]) {
-            discovered(p, name: p.name ?? BoardName.current, rssi: 0)
+        for p in central.retrieveConnectedPeripherals(withServices: [hardware.service]) {
+            discovered(p, name: p.name ?? hardware.title, rssi: 0)
         }
     }
 
@@ -314,7 +360,7 @@ import Foundation
         if peripheral.state == .connected {
             connecting = false
             linking = true
-            peripheral.discoverServices([BoardUUID.service,UnibrowsLink.service,UnibrowsLink.info])
+            peripheral.discoverServices(hardware.discoveryServices)
         } else { central.connect(peripheral, options: nil) }
     }
 
@@ -483,7 +529,7 @@ extension BoardLink: CBCentralManagerDelegate {
 
     nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
         MainActor.assumeIsolated {
-            if let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first {
+            if let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first(where: { $0.identifier == pairedID }) {
                 peripheral = restored
                 restored.delegate = self
                 log("restored board link after relaunch")
@@ -495,10 +541,10 @@ extension BoardLink: CBCentralManagerDelegate {
                                     advertisementData: [String: Any], rssi: NSNumber) {
         MainActor.assumeIsolated {
             let local = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-            if let local { advertised[p.identifier] = local }
-            let name = local ?? advertised[p.identifier] ?? p.name ?? BoardName.current
+            let name = local ?? advertised[p.identifier] ?? p.name ?? hardware.title
             let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-            guard name.hasPrefix("AgentRelay") || services.contains(BoardUUID.service) || services.contains(UnibrowsLink.service) else { return }
+            guard scanning, hardware.accepts(name: name, services: services) else { return }
+            if let local { advertised[p.identifier] = local }
             BoardName.seen(name)
             discovered(p, name: name, rssi: rssi.intValue)
         }
@@ -512,7 +558,7 @@ extension BoardLink: CBCentralManagerDelegate {
             BoardName.seen(name)
             linking = true
             log("board connected, discovering")
-            p.discoverServices([BoardUUID.service,UnibrowsLink.service,UnibrowsLink.info])
+            p.discoverServices(hardware.discoveryServices)
         }
     }
 
@@ -566,16 +612,16 @@ extension BoardLink: CBPeripheralDelegate {
         MainActor.assumeIsolated {
             guard p === peripheral else { return }
             if let error { failConnection(error.localizedDescription); return }
-            if let relay = p.services?.first(where: { $0.uuid == UnibrowsLink.service }) {
+            guard let service = p.services?.first(where: { $0.uuid == hardware.service }) else {
+                failConnection("Expected \(hardware.title). Check the device type and firmware.", retry: false)
+                return
+            }
+            if hardware == .unibrows {
                 guard let info = p.services?.first(where: { $0.uuid == UnibrowsLink.info }) else {
                     failConnection("Missing Unibrows firmware information.",retry:false); return
                 }
                 p.discoverCharacteristics([UnibrowsLink.version],for:info)
-                p.discoverCharacteristics([UnibrowsLink.command,UnibrowsLink.receipt,UnibrowsLink.probe],for:relay)
-                return
-            }
-            guard let service = p.services?.first(where: { $0.uuid == BoardUUID.service }) else {
-                failConnection(String(localized: "Board service missing. Check the board firmware."), retry: false)
+                p.discoverCharacteristics([UnibrowsLink.command,UnibrowsLink.receipt,UnibrowsLink.probe], for: service)
                 return
             }
             p.discoverCharacteristics(BoardUUID.all, for: service)

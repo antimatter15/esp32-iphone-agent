@@ -109,6 +109,46 @@ enum StudioGeometry {
         return frame
     }
 
+    /// Coin-cell end, curved waist and ribbed stop button from the Unibrows enclosure.
+    static func unibrows() -> SCNNode {
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: -0.57, y: 0.69))
+        path.addArc(withCenter: CGPoint(x: 0, y: 0.69), radius: 0.57,
+                    startAngle: .pi, endAngle: 0, clockwise: false)
+        path.addCurve(to: CGPoint(x: 0.40, y: -1.03), controlPoint1: CGPoint(x: 0.56, y: 0.15),
+                      controlPoint2: CGPoint(x: 0.46, y: -0.71))
+        path.addCurve(to: CGPoint(x: 0.17, y: -1.15), controlPoint1: CGPoint(x: 0.38, y: -1.17),
+                      controlPoint2: CGPoint(x: 0.29, y: -1.22))
+        path.addQuadCurve(to: CGPoint(x: -0.38, y: -1.07), controlPoint: CGPoint(x: -0.07, y: -1.02))
+        path.addCurve(to: CGPoint(x: -0.48, y: -0.82), controlPoint1: CGPoint(x: -0.58, y: -1.10),
+                      controlPoint2: CGPoint(x: -0.65, y: -0.93))
+        path.addCurve(to: CGPoint(x: -0.46, y: 0.35), controlPoint1: CGPoint(x: -0.10, y: -0.53),
+                      controlPoint2: CGPoint(x: -0.15, y: -0.06))
+        path.addQuadCurve(to: CGPoint(x: -0.57, y: 0.69), controlPoint: CGPoint(x: -0.57, y: 0.49))
+        path.close()
+        path.flatness = 0.003
+        let shell = SCNShape(path: path, extrusionDepth: 0.16)
+        shell.chamferRadius = 0.035
+        let ceramic = metal(0.87, roughness: 0.43)
+        ceramic.metalness.contents = 0.08
+        ceramic.diffuse.contents = UIColor(red: 0.77, green: 0.75, blue: 0.71, alpha: 1)
+        shell.firstMaterial = ceramic
+        let body = SCNNode(geometry: shell)
+        let graphite = metal(0.16, roughness: 0.55)
+        let silver = metal(0.84, roughness: 0.29)
+        body.add(plate(0.92, 0.92, 0.055, radius: 0.46, bevel: 0.012, material: silver), y: 0.69, z: 0.104)
+        body.add(plate(0.89, 0.89, 0.044, radius: 0.445, bevel: 0.012, material: graphite), y: 0.69, z: 0.135)
+        body.add(plate(0.32, 0.32, 0.018, radius: 0.16, bevel: 0.006, material: silver), y: 0.69, z: 0.155)
+        body.add(plate(0.32, 0.56, 0.05, radius: 0.16, bevel: 0.022, material: graphite), x: 0.08, y: -0.60, z: 0.098)
+        let ridge = metal(0.28, roughness: 0.49)
+        for i in -3...3 {
+            let height = 0.45 - CGFloat(i * i) * 0.012
+            body.add(plate(0.019, height, 0.012, radius: 0.009, material: ridge),
+                     x: 0.08 + Float(i) * 0.033, y: -0.60, z: 0.126)
+        }
+        return body
+    }
+
     static func board() -> SCNNode {
         let board = plate(1.17, 1.88, 0.11, radius: 0.1, bevel: 0.018, material: metal(0.14, roughness: 0.7))
         let contacts = SCNNode()

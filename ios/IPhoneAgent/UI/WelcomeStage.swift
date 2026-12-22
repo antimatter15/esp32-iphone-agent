@@ -5,10 +5,11 @@ import SwiftUI
 struct WelcomeStage: View, Animatable {
     var progress: Double
     let moving: Bool
+    var selection: Double
 
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(progress, selection) }
+        set { progress = newValue.first; selection = newValue.second }
     }
 
     var body: some View {
@@ -18,7 +19,7 @@ struct WelcomeStage: View, Animatable {
                 .frame(width: 142 + 34 * sin(progress * .pi), height: 12)
                 .blur(radius: 10)
                 .padding(.bottom, 12)
-            Renderer(progress: Float(progress), moving: moving)
+            Renderer(progress: Float(progress), moving: moving, selection: Float(selection))
         }
         .allowsHitTesting(false)
     }
@@ -26,6 +27,7 @@ struct WelcomeStage: View, Animatable {
     private struct Renderer: UIViewRepresentable {
         let progress: Float
         let moving: Bool
+        let selection: Float
 
         func makeCoordinator() -> WelcomeStudio { WelcomeStudio() }
 
@@ -43,7 +45,7 @@ struct WelcomeStage: View, Animatable {
         }
 
         func updateUIView(_ view: SCNView, context: Context) {
-            context.coordinator.update(progress: progress, moving: moving)
+            context.coordinator.update(progress: progress, moving: moving, selection: selection)
         }
 
         static func dismantleUIView(_ view: SCNView, coordinator: WelcomeStudio) {

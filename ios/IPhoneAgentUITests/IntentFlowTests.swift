@@ -24,7 +24,7 @@ final class IntentFlowTests: XCTestCase {
     @MainActor private func firstSetup(agree: Bool) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData", "NO", "-onboarded", "NO", "-sharePrivacyAsked", "NO",
+        app.launchArguments = ["-demoData", "NO", "-selectedHardware", "esp32", "-onboarded", "NO", "-sharePrivacyAsked", "NO",
                                "-acceptedDisclaimer", "NO", "-hasBoardAnswer", "skipped",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if !agree { app.launchArguments += ["-aiConsentHost", ""] }
@@ -38,7 +38,7 @@ final class IntentFlowTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         XCTAssertEqual(start.label, agree ? "Get Started" : "Accept and Get Started")
         start.tap()
-        XCTAssertTrue(app.staticTexts["Connect the board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Connect ESP32 Agent"].waitForExistence(timeout: 5))
         for _ in 0..<3 { app.buttons["Later"].tap() }
         XCTAssertTrue(app.buttons["Test Connection"].waitForExistence(timeout: 5))
         return app
@@ -72,18 +72,18 @@ final class IntentFlowTests: XCTestCase {
     @MainActor func testWelcomeTourHandoff() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData", "NO", "-onboarded", "NO", "-sharePrivacyAsked", "YES",
+        app.launchArguments = ["-demoData", "NO", "-selectedHardware", "esp32", "-onboarded", "NO", "-sharePrivacyAsked", "YES",
                                "-acceptedDisclaimer", "NO", "-hasBoardAnswer", "skipped",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let next = app.buttons["welcome-next"]
         XCTAssertTrue(next.waitForExistence(timeout: 15))
         next.tap()
-        XCTAssertTrue(app.staticTexts["Your ESP32 board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Choose your hardware"].waitForExistence(timeout: 5))
         app.swipeLeft()
         XCTAssertTrue(app.staticTexts["What the AI sees"].waitForExistence(timeout: 5))
         app.swipeRight()
-        XCTAssertTrue(app.staticTexts["Your ESP32 board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Choose your hardware"].waitForExistence(timeout: 5))
         app.buttons["welcome-skip"].tap()
         let start = app.buttons["welcome-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
@@ -92,35 +92,43 @@ final class IntentFlowTests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.buttons["Later"].waitForExistence(timeout: 5))
         XCTAssertFalse(start.exists)
-        XCTAssertTrue(app.staticTexts["Connect the board"].exists)
+        XCTAssertTrue(app.staticTexts["Connect ESP32 Agent"].exists)
     }
 
-    /// First launch, "Not yet" to the board question: the Welcome page offers the Manina CLI (no board) above
-    /// "Get a board".
-    @MainActor func testNoBoardOffersTheDesktopCLI() throws {
+    @MainActor func testHardwarePickerAndSwitch() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-demoData", "NO", "-onboarded", "NO", "-sharePrivacyAsked", "YES",
+                               "-acceptedDisclaimer", "YES", "-selectedHardware", "unibrows",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(app.buttons["welcome-skip"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["welcome-next"].waitForExistence(timeout: 15))
+        app.buttons["welcome-next"].tap()
+        for choice in ["unibrows", "esp32", "unibrows"] {
+            let button = app.buttons["hardware-" + choice]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            if !button.isSelected { button.tap() }
+            XCTAssertTrue(button.isSelected)
+            // Let the SceneKit turn settle before taking the visual regression reference.
+            Thread.sleep(forTimeInterval: 0.8)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = choice
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
         app.buttons["welcome-skip"].tap()
-        // The question is asked once per install: an install that answered it before has nothing to show.
-        guard app.buttons["Not yet"].waitForExistence(timeout: 15) else { throw XCTSkip("the board question was already answered on this install") }
-        app.buttons["Not yet"].tap()  // also opens manina.ai in Safari
-        app.activate()
-        XCTAssertTrue(app.staticTexts["Try Manina on your desktop"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["No hardware needed."].exists)
-        XCTAssertTrue(app.staticTexts["Get a board"].exists)
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "no-board-desktop-offer"; shot.lifetime = .keepAlways
-        add(shot)
+        app.buttons["welcome-start"].tap()
+        XCTAssertTrue(app.staticTexts["Connect Unibrows"].waitForExistence(timeout: 5))
+        app.buttons["Change hardware"].tap()
+        app.buttons["hardware-esp32"].tap()
+        app.buttons["Use ESP32 Agent"].tap()
+        XCTAssertTrue(app.staticTexts["Connect ESP32 Agent"].waitForExistence(timeout: 5))
     }
 
     @MainActor func testCaptureSelectionUpdatesHome() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData", "NO", "-onboarded", "YES", "-sharePrivacyAsked", "YES",
+        app.launchArguments = ["-demoData", "NO", "-selectedHardware", "esp32", "-onboarded", "YES", "-sharePrivacyAsked", "YES",
                                "-captureBackend", "onDevice", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.buttons["open-sidebar"].waitForExistence(timeout: 15))
@@ -154,14 +162,14 @@ final class IntentFlowTests: XCTestCase {
     @MainActor func testSetupOffersScreenRecordingWhereSupported() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demoData", "NO", "-onboarded", "YES", "-sharePrivacyAsked", "YES",
+        app.launchArguments = ["-demoData", "NO", "-selectedHardware", "esp32", "-onboarded", "YES", "-sharePrivacyAsked", "YES",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.buttons["open-sidebar"].waitForExistence(timeout: 15))
         let offered = captureOffered(app)
         app.terminate()
         for backend in ["airPlay", "onDevice"] {
-            app.launchArguments = ["-demoData", "NO", "-onboarded", "NO", "-acceptedDisclaimer", "YES",
+            app.launchArguments = ["-demoData", "NO", "-selectedHardware", "esp32", "-onboarded", "NO", "-acceptedDisclaimer", "YES",
                                    "-captureBackend", backend, "-sharePrivacyAsked", "YES", "-hasBoardAnswer", "skipped",
                                    "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             app.launch()
