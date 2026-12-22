@@ -21,14 +21,14 @@ struct ConnectPage: View {
     var body: some View {
         VStack(spacing: Space.xl) {
             PageHeader(mood: board.connected ? .success : board.scanning ? .listening : .sleeping,
-                       title: "Connect ESP32 Agent",
-                       message: wireless
+                       title: MockMode.on ? "Simulated ESP32 Agent" : "Connect ESP32 Agent",
+                       message: MockMode.on ? "Demo mode simulates this board. Choose Change hardware to connect your own device." : wireless
                        ? "Power your board from a USB charger and keep it nearby. Tap Pair when iOS asks."
                        : "Plug your board into the USB-C port. Tap Pair when iOS finds it over Bluetooth.")
             Button("Change hardware") { choosing = true }
                 .buttonStyle(.bordered)
                 .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
-            if !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
+            if !MockMode.on && !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
             Panel {
                 switch board.state {
                 case .unauthorized:
@@ -454,7 +454,7 @@ struct ActPage: View {
         VStack(spacing: Space.xl) {
             PageHeader(mood: calibrated ? .success : calibrator.busy ? .acting : .idle,
                        title: "Set up the pointer",
-                       message: wireless
+                       message: MockMode.on ? "Demo mode simulates the pointer. To use your own hardware, leave Demo in Settings." : wireless
                            ? "The board works as a Bluetooth mouse. iOS shows its pointer only when AssistiveTouch is on."
                            : "The board works as a USB mouse. iOS shows its pointer only when AssistiveTouch is on.")
             if !calibrated { steps }

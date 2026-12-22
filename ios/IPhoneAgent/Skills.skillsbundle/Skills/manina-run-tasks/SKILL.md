@@ -1,18 +1,15 @@
 ---
 name: manina-run-tasks
-description: Guides Siri through multi-step work with ESP32 Agent (Manina AI), which operates a real iPhone by looking at the screen and tapping, swiping and typing. Use when a request needs a phone task done or a recorded run replayed, and more than one step or tool may be involved.
+description: Guides Siri through multi-step work with Uni Manina, which operates a real iPhone by looking at the screen and tapping, swiping and typing. Use when a request needs a phone task done or a recorded run replayed, and more than one step or tool may be involved.
 ---
 
-# Working with ESP32 Agent (Manina AI)
+# Working with Uni Manina
 
-ESP32 Agent drives a physical iPhone through a board plugged into it. It sees the phone's screen and
-moves the pointer, so it can do what a person would do by hand. Every task is one run, and every run
-is recorded so it can be replayed.
-
-Use the tools by what they do:
+Uni Manina operates a physical iPhone using the selected input device and screen sharing.
+Check the run status to identify the device and screen source before giving setup advice.
 
 - **run a task on this iPhone** — starts a run from one sentence.
-- **check the run** — whether the board, Screen Mirroring, the pointer and the model are ready,
+- **check the run** — the selected hardware, connection, screen source, pointer and model,
   and what the current or last run is doing.
 - **stop the run** — stops the run in progress.
 - **replay a run** — opens a recorded run so the person can go through its steps.
@@ -34,14 +31,20 @@ of two very different outcomes. Do not interview the person for details the run 
 
 ## Before a run starts
 
-Starting a run needs the board connected, Screen Mirroring on, the pointer calibrated and a model
-chosen. The person sets these up in the app; no tool can do it.
+A run needs a connected device, a working pointer and a configured model. Follow the reported screen source.
 
-When a run cannot start, it says what is missing. Relay that in one sentence and offer to open the
-app, rather than retrying — the missing piece is on the phone, not in the request.
+- **Unibrows** uses Bluetooth. AgentRelay2 controls the pointer. AgentRelay2KB adds typing.
+  Check AssistiveTouch for the pointer. Open Uni Manina for the ReplayKit broadcast prompt and
+  choose Uni Manina, then Start Broadcast. Skip USB, Wi-Fi, Screen Mirroring and calibration.
+- **ESP32 Agent** uses Screen Mirroring or the iPhone's Screen Recording as selected in Settings.
+  Only a relative pointer needs calibration.
+- **Demo** simulates an ESP32 Agent. To connect hardware, choose Leave Demo and Choose Hardware in
+  Settings, confirm the device and quit and reopen Uni Manina.
+
+When a run cannot start, relay the missing requirement in one sentence and offer to open the app.
 
 A run needs the person's agreement before screenshots and the task go to the model they configured.
-If the run reports that, tell them to open ESP32 Agent and allow it, then ask again. Do not work
+If the run reports that, tell them to open Uni Manina and allow it, then ask again. Do not work
 around it.
 
 ## While a run is going

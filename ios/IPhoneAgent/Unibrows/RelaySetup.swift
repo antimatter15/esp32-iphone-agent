@@ -34,7 +34,7 @@ enum RelaySetupPhase: Equatable {
         case .unavailable: "Bluetooth isn’t available on this device."
         case .starting: "Keep the relay nearby while Bluetooth starts."
         case .searching, .missing: "Turn on your relay and keep it close to this iPhone."
-        case .nearby: "Choose your relay. If iOS asks to pair, tap Pair."
+        case .nearby: "AgentRelay is the Bluetooth name for Unibrows. Choose your relay below."
         case .connecting: "Keep your relay nearby while it connects."
         case .pairing: "Tap Pair if iOS asks. Keep Uni Manina open."
         case .legacy: "Your relay needs a firmware update before it can move the pointer."
@@ -188,7 +188,7 @@ struct RelayConnectPage: View {
                           success: true)
         case .starting, .searching:
             RelaySetupRow(icon: "antenna.radiowaves.left.and.right", title: "Looking for Unibrows…",
-                          detail: "Nearby relays will appear here.", busy: true)
+                          detail: "Look for AgentRelay2 or AgentRelay2KB.", busy: true)
         case .connecting, .pairing, .switching:
             RelaySetupRow(icon: "link", title: "\(board.name)",
                           detail: phase == .switching ? "Enabling keyboard…" : phase == .pairing ? "Pairing…" : "Connecting…", busy: true)

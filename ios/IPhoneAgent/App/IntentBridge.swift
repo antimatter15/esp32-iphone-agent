@@ -135,7 +135,9 @@ extension AppModel {
             }
             guard settings.isConfigured else { return String(localized: "Set up the model in Settings first.") }
             guard await waitReady(mirroring: true, timeout: 20) else {
-                return String(localized: "The board or Screen Mirroring isn't ready. Connect the board and start Screen Mirroring.")
+                if board.hardware == .unibrows { return String(localized: "Open Uni Manina and connect your Unibrows relay over Bluetooth.") }
+                if onDeviceCapture { return String(localized: "Connect ESP32 Agent and check the pointer in Uni Manina.") }
+                return String(localized: "Connect ESP32 Agent and start Screen Mirroring.")
             }
             // after the board is up: its status says absolute (nothing to calibrate) or relative; before, it is unknown
             guard pointer.calibrated else { return String(localized: "Calibrate the pointer in \(AppName.current) first.") }
@@ -153,14 +155,20 @@ extension AppModel {
         let s = board.status
         var lines: [String] = []
         if MockMode.on { lines.append(String(localized: "Demo data is on.")) }
-        lines.append(board.connected ? String(localized: "Board connected") : String(localized: "Board not connected"))
-        if onDeviceCapture {
+        let device = MockMode.on ? "Simulated ESP32 Agent" : board.hardware.title
+        lines.append(board.connected ? String(localized: "\(device) connected") : String(localized: "\(device) disconnected"))
+        if board.hardware == .unibrows {
+            if let relay = board.relay {
+                lines.append(relay.keyboard ? String(localized: "AgentRelay · Pointer and keyboard") : String(localized: "AgentRelay · Pointer"))
+            }
+            lines.append(String(localized: "Share with ReplayKit when a task starts"))
+        } else if onDeviceCapture {
             lines.append(String(localized: "Screen Recording"))
         } else {
             lines.append(feed.live || s?.ap == "streaming" ? String(localized: "Screen Mirroring on")
                          : String(localized: "Screen Mirroring off"))
         }
-        if pointer.absolute {
+        if pointer.absolute || board.hardware == .unibrows {
             // nothing to calibrate: no line (Henry 2026-11-30)
         } else if pointer.calibrated {
             lines.append(pointer.quality.map { String(localized: "Calibrated, \(CalibrationText.percent($0))") }
@@ -168,9 +176,7 @@ extension AppModel {
         } else {
             lines.append(String(localized: "Not calibrated"))
         }
-        lines.append(settings.isConfigured || MockMode.on
-                     ? String(localized: "Model: \(MockMode.on ? "Demo" : settings.currentModel ?? String(localized: "Automatic"))")
-                     : String(localized: "Model not set up"))
+        lines.append(savedModelName.map { String(localized: "Model: \($0)") } ?? String(localized: "Model not set up"))
         lines.append(agent.running ? String(localized: "Running step \(moveCount): \(agent.task)") : String(localized: "Not running"))
         return lines
     }

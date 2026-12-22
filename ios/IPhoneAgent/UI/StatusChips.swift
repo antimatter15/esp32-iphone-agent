@@ -35,10 +35,10 @@ struct StatusChips: View {
     private var unseen: Bool { board.connected && (app.onDeviceCapture || board.status?.ap != "streaming") }
 
     private var items: [Item] {
-        var items = [Item(id: "board", title: "Board", symbol: "cable.connector", ok: board.connected, page: .connect)]
+        var items = [Item(id: "board", title: board.hardware == .unibrows ? "Unibrows" : "Board", symbol: board.hardware == .unibrows ? "dot.radiowaves.left.and.right" : "cable.connector", ok: board.connected, page: .connect)]
         if app.onDeviceCapture {
             // Sharing starts with a task (the system asks then), so between runs this chip is not a fault.
-            items.append(Item(id: "home-capture-source", title: "Screen Recording", symbol: "record.circle", ok: true, page: nil))
+            items.append(Item(id: "home-capture-source", title: board.hardware == .unibrows ? "ReplayKit" : "Screen Recording", symbol: "record.circle", ok: true, page: board.hardware == .unibrows ? .see : nil))
         } else {
             items.append(Item(id: "mirroring", title: "Mirroring", symbol: "rectangle.on.rectangle",
                               ok: board.connected && board.status?.ap == "streaming", page: .see))

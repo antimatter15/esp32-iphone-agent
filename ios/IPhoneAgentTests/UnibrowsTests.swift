@@ -188,6 +188,45 @@ import CoreBluetooth
         XCTAssertNil(app.hardwareChangeBlock)
     }
 
+    func testChatReceivesOnlyTheSelectedHardwareCapabilities() {
+        let relay = Hardware.unibrows.plannerContext(connected: true, keyboard: false, localCapture: true)
+        XCTAssertTrue(relay.contains("AgentRelay") && relay.contains("ReplayKit"))
+        XCTAssertTrue(relay.contains("Enable Keyboard"))
+        XCTAssertFalse(relay.contains("ESP32"))
+        let esp = Hardware.esp32.plannerContext(connected: false, keyboard: nil, localCapture: false)
+        XCTAssertTrue(esp.contains("ESP32 Agent") && esp.contains("Screen Mirroring"))
+        XCTAssertFalse(esp.contains("AgentRelay"))
+        XCTAssertFalse(Hardware.esp32.plannerContext(connected: true, keyboard: nil, localCapture: true).contains("Mirroring"))
+    }
+
+    func testHardwareSpecificNamesAndPairingHelp() {
+        XCTAssertEqual(BoardName.displayName(saved: "ESP32 Agent", selection: "unibrows"), "AgentRelay")
+        XCTAssertEqual(BoardName.displayName(saved: "AgentRelay2KB", selection: "unibrows"), "AgentRelay2KB")
+        XCTAssertEqual(BoardName.displayName(saved: "AgentRelay2KB", selection: "esp32"), "ESP32 Agent")
+        XCTAssertEqual(BoardName.displayName(saved: "Manina02", selection: "esp32"), "Manina02")
+        XCTAssertTrue(Hardware.unibrows.pairingHelp(name: "AgentRelay2KB").contains("AgentRelay2KB"))
+        XCTAssertFalse(Hardware.unibrows.pairingHelp(name: "ESP32 Agent").contains("ESP32"))
+        XCTAssertTrue(Hardware.esp32.pairingHelp(name: "Manina02").contains("Manina02"))
+    }
+
+    func testRelayCheckupDoesNotAskForMirroringOrUSB() {
+        var facts = HealthCheck.Facts()
+        facts.hardware = .unibrows
+        facts.boardChecked = true
+        XCTAssertEqual(HealthCheck.verdict(facts).fix, .connect)
+        facts.connected = true
+        facts.status = BoardStatus(abs: 1, board: "unibrows", hid: "ok", name: "AgentRelay2KB")
+        facts.screenRecording = true
+        facts.absolute = true
+        facts.pointer = .some(.seen)
+        facts.model = true
+        let rows = HealthCheck.rows(facts)
+        XCTAssertFalse(rows.contains { $0.item == .mirroring || $0.detail.contains("USB") })
+        XCTAssertTrue(rows.contains { $0.item == .board && $0.detail.contains("AgentRelay2KB") })
+        XCTAssertNil(HealthCheck.verdict(facts).fix)
+        XCTAssertNil(facts.status?.releaseTarget)
+    }
+
     func testHardwareMigration() async {
         XCTAssertEqual(Hardware.restored(saved: nil, paired: false, name: "ESP32 Agent"), .unibrows)
         XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "AgentRelay2KB"), .unibrows)
@@ -199,6 +238,9 @@ import CoreBluetooth
         let hid = CBUUID(string: "1812")
         XCTAssertEqual(Hardware.esp32.scanServices, [BoardUUID.service])
         XCTAssertEqual(Hardware.unibrows.scanServices, [UnibrowsLink.service, hid])
+        let ambiguous = [UnibrowsLink.service, BoardUUID.service]
+        XCTAssertFalse(Hardware.esp32.accepts(name: "ESP32 Agent", services: ambiguous))
+        XCTAssertFalse(Hardware.unibrows.accepts(name: "AgentRelay2", services: ambiguous))
         XCTAssertTrue(Hardware.unibrows.accepts(name: "AgentRelay2KB", services: [hid]))
         XCTAssertTrue(Hardware.unibrows.accepts(name: "", services: [UnibrowsLink.service]))
         XCTAssertFalse(Hardware.unibrows.accepts(name: "Mouse", services: [hid]))

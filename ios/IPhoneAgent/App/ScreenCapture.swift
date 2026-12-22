@@ -37,6 +37,11 @@ extension AppModel {
             board.prepareHardwareAfterDemo(hardware)
             return .restart(hardware)
         }
+        if hardware != board.hardware {
+            healthCheck.offered = false
+            statusRefreshError = nil
+            networkSwitched = false
+        }
         board.selectHardware(hardware)
         if hardware == .unibrows {
             guard screen.source !== relayCapture else { return nil }

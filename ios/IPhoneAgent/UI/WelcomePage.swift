@@ -254,8 +254,8 @@ struct HardwarePicker: View {
             .padding(4)
             .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 27))
             Text(hardware == .unibrows
-                 ? "A Bluetooth relay with a stop button. You can add typing after you connect."
-                 : "A USB-powered board that connects over Bluetooth and uses Screen Mirroring.")
+                 ? "Look for AgentRelay2 or AgentRelay2KB in Bluetooth. Your iPhone shares the screen."
+                 : "A USB-powered ESP32 board. Use Screen Mirroring or supported iPhone screen recording.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -294,7 +294,7 @@ struct HardwareSheet: View {
     @State private var notice: HardwareNotice?
     init(app: AppModel) {
         self.app = app
-        _selection = State(initialValue: app.board.hardware)
+        _selection = State(initialValue: app.board.pickerSelection)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -311,7 +311,7 @@ struct HardwareSheet: View {
                         .accessibilityHidden(true)
                     HardwarePicker(hardware: $selection)
                     if MockMode.on {
-                        Text("Demo mode simulates an ESP32. Choose your device, then quit and reopen the app to use real hardware.")
+                        Text("Demo simulates an ESP32 Agent. Choose your real device here, then quit and reopen Uni Manina.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else if selection != app.board.hardware && app.board.pairedID != nil {
                         Text("Switching disconnects the current device. It stays paired in iOS.")

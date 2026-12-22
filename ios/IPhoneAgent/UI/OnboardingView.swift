@@ -36,7 +36,7 @@ struct OnboardingView: View {
         _accepted = State(initialValue: settings.acceptedDisclaimer)
         _onWiFi = State(initialValue: app.hotspotSSID != nil)
         _lanChoice = State(initialValue: app.lanMode || !DeviceCaps.hasCellular)
-        _hardware = State(initialValue: board.hardware)
+        _hardware = State(initialValue: board.pickerSelection)
     }
 
     var body: some View {
@@ -58,7 +58,7 @@ struct OnboardingView: View {
             Button("Leave Demo and Use \(hardware.title)") {
                 hardwareNotice = app.selectHardware(hardware)
             }
-            Button("Continue with Demo") { advance() }
+            Button("Continue with Simulated ESP32") { advance() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("To connect real hardware, leave demo mode and reopen Uni Manina.")
@@ -70,7 +70,7 @@ struct OnboardingView: View {
             Task {
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 // choosing Screen Recording on See completes it too: stay, so its sentence can be read
-                if page == from && ((from != .act && from != .connect) || pageDone) && !(from == .see && app.onDeviceCapture) { advance() }
+                if !unibrows && page == from && ((from != .act && from != .connect) || pageDone) && !(from == .see && app.onDeviceCapture) { advance() }
             }
         }
     }

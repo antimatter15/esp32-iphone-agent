@@ -142,6 +142,38 @@ final class IntentFlowTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.alerts["Reopen Uni Manina"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        app.terminate()
+        app.launchArguments = Array(app.launchArguments.dropFirst(2))
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connect Unibrows"].waitForExistence(timeout: 15))
+    }
+
+    @MainActor func testHardwareSettingsStaySeparate() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "NO", "-selectedHardware", "unibrows", "-onboarded", "YES",
+                               "-sharePrivacyAsked", "YES", "-acceptedDisclaimer", "YES",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["open-sidebar"].waitForExistence(timeout: 15))
+        openSettings(app)
+        XCTAssertTrue(app.staticTexts["ReplayKit"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.segmentedControls["capture-backend"].exists)
+        app.buttons["board-settings"].tap()
+        XCTAssertTrue(app.staticTexts["Unibrows · AgentRelay over Bluetooth"].waitForExistence(timeout: 5))
+        let picker = app.buttons["choose-board-hardware"]
+        picker.tap()
+        XCTAssertTrue(app.buttons["hardware-unibrows"].isSelected)
+        app.buttons["hardware-esp32"].tap()
+        app.buttons["Use ESP32 Agent"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Unibrows · AgentRelay over Bluetooth"].exists)
+        picker.tap()
+        XCTAssertTrue(app.buttons["hardware-esp32"].isSelected)
+        app.buttons["hardware-unibrows"].tap()
+        app.buttons["Use Unibrows"].tap()
+        XCTAssertTrue(app.staticTexts["Unibrows · AgentRelay over Bluetooth"].waitForExistence(timeout: 5))
     }
 
     @MainActor func testHardwarePickerAndSwitch() {

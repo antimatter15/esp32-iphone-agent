@@ -24,8 +24,9 @@ struct SettingsView: View {
                     }
                     NavigationLink { BoardSettingsView(app: app, board: board) } label: {
                         row("Board", "cable.connector", .blue,
-                            value: MockMode.on ? String(localized: "Simulated") : board.connected ? "\(board.name) · \(Firmware.version(of: board.status))" : String(localized: "Not connected"))
+                            value: MockMode.on ? String(localized: "Simulated ESP32") : board.hardware.title)
                     }
+                    .accessibilityIdentifier("board-settings")
                     NavigationLink { HealthCheckView(check: app.healthCheck) } label: {
                         SettingsLabel(title: "Check Up", symbol: "stethoscope", color: .teal)
                     }
@@ -41,7 +42,13 @@ struct SettingsView: View {
                 } footer: {
                     Text("\(AppName.current) follows your iPhone's language. To change it just for this app, open Settings › \(AppName.current) › Language.")
                 }
-                if captureAvailable {  // iOS 27+ only (CaptureBackend.Support): before that, AirPlay is the one way
+                if board.hardware == .unibrows {
+                    HeaderSection {
+                        row("Screen Source", "record.circle", .red, value: "ReplayKit")
+                    } footer: {
+                        Text("Unibrows appears in Bluetooth as AgentRelay. It controls the pointer and optional keyboard. When iOS asks to share your screen, choose Uni Manina and tap Start Broadcast.")
+                    }
+                } else if captureAvailable {
                     HeaderSection {
                         // The title above two segments: as a menu beside the title, "Screen Recording" wrapped on
                         // narrow iPhones
@@ -114,7 +121,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Tasks")
                 } footer: {
-                    Text("Ask me first: the agent always stops and asks you in a notification before a step that can't be undone, such as deleting for good, approving a request, a phone call or accepting terms. It also asks before paying, and with the widest choice before sending a message. Every run keeps a low-frame-rate video of the mirrored screen for the review.")
+                    Text("Ask me first: the agent always stops and asks you in a notification before a step that can't be undone, such as deleting for good, approving a request, a phone call or accepting terms. It also asks before paying, and with the widest choice before sending a message. Every run keeps a low-frame-rate video of the shared screen for the review.")
                 }
                 HeaderSection {
                     Toggle(isOn: $settings.restoreKeyboardAfterRun) {
@@ -144,25 +151,27 @@ struct SettingsView: View {
                     Toggle(isOn: $settings.speculativeLook) {
                         SettingsLabel(title: "Look ahead", symbol: "hare", color: .orange)
                     }
-                    Button { Task { await app.learnMirrorSpots() } } label: {
-                        HStack {
-                            SettingsLabel(title: "Learn Screen Mirroring taps", symbol: "rectangle.on.rectangle", color: .blue)
-                            Spacer()
-                            Text(MirrorSpots.load()?.validNow == true ? "Learned" : "Not learned")
-                                .foregroundStyle(.secondary)
+                    if !app.onDeviceCapture {
+                        Button { Task { await app.learnMirrorSpots() } } label: {
+                            HStack {
+                                SettingsLabel(title: "Learn Screen Mirroring taps", symbol: "rectangle.on.rectangle", color: .blue)
+                                Spacer()
+                                Text(MirrorSpots.load()?.validNow == true ? "Learned" : "Not learned")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .tint(.primary)
                     }
-                    .tint(.primary)
                 } header: {
                     Text("Unattended")
                 } footer: {
                     Text("Unattended: a run keeps going when you don't answer. Help and confirm prompts wait two minutes, then skip or stop. A risky step is never approved on its own, and a passcode is never typed. A dropped link is recovered for up to two hours instead of ending the run. Shortcuts can turn this on for one run with the Unattended parameter.")
                     + Text(verbatim: " ")
-                    + Text("Learn Screen Mirroring taps while mirroring is on and Control Center can be opened. The app remembers the Screen Mirroring button and the board's row for this screen size and iOS version, and uses them only while Unattended is on. It never taps Stop Mirroring while learning.")
+                    + (app.onDeviceCapture ? Text(verbatim: "") : Text("Learn Screen Mirroring taps while mirroring is on and Control Center can be opened. The app remembers the Screen Mirroring button and the board's row for this screen size and iOS version, and uses them only while Unattended is on. It never taps Stop Mirroring while learning."))
                     + Text(verbatim: " ")
                     + Text("Before a long run: plug in the iPhone, turn off Low Power Mode, set Auto-Lock to Never, and turn on a Focus so notifications don't cover the screen. Auto-Lock can't be read by the app. Look ahead starts the next model request once the screen is nearly still. It is on by default; a request is thrown away if the screen then changes, and the gesture is checked against a fresh frame before it is sent.")
                 }
-                ListenSection(app: app, audio: app.audio)
+                if board.hardware == .esp32 { ListenSection(app: app, audio: app.audio) }
                 Section {
                     NavigationLink { DiagnosticsView(app: app, metrics: app.metrics, board: board, feed: app.feed) } label: {
                         SettingsLabel(title: "Diagnostics", symbol: "waveform.path.ecg", color: .green)
@@ -477,7 +486,7 @@ struct BoardSettingsView: View {
                 HStack {
                     Label("Hardware", systemImage: "cpu")
                     Spacer()
-                    Text(verbatim: MockMode.on ? "Demo" : board.hardware.title)
+                    Text(verbatim: MockMode.on ? "Simulated ESP32" : board.hardware.title)
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
@@ -488,7 +497,10 @@ struct BoardSettingsView: View {
                 HStack(spacing: Space.l) {
                     AgentFace(mood: board.connected ? .idle : .sleeping).frame(width: 52, height: 58)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: board.name.isEmpty ? board.hardware.title : board.name).font(.headline)
+                        Text(verbatim: MockMode.on ? "Demo device" : board.name.isEmpty ? board.hardware.title : board.name).font(.headline)
+                        if board.hardware == .unibrows {
+                            Text("Unibrows · AgentRelay over Bluetooth").font(.subheadline)
+                        }
                         Text(board.updatingRelay ? "Updating firmware…" : board.legacyRelay ? "Firmware update required" : board.connected ? "Connected" : board.connecting || board.linking ? "Connecting…" : board.scanning ? "Scanning…" : board.pairedID != nil ? "Disconnected" : "Not paired")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -500,7 +512,10 @@ struct BoardSettingsView: View {
                         RelayDetails(board: board, relay: relay)
                             .disabled(app.agent.running || app.startingAgent || app.recorder.busy)
                         ValueRow(title: "Screen source", value: "ReplayKit")
-                    } else { ValueRow(title: "Mirroring", value: s.ap ?? "–") }
+                    } else if board.hardware == .esp32 {
+                        if app.onDeviceCapture { ValueRow(title: "Screen source", value: "Screen Recording") }
+                        else { ValueRow(title: "Mirroring", value: s.ap ?? "–") }
+                    }
                 }
             }
             if board.hardware == .unibrows {
@@ -519,7 +534,7 @@ struct BoardSettingsView: View {
                 }
             }
             if let mode = board.status?.hidm, board.connected || inputSwitch != nil { inputSection(mode) }
-            if bluetoothSteps { Section { BluetoothSteps(board: board) } }
+            if board.hardware == .esp32 && bluetoothSteps { Section { BluetoothSteps(board: board) } }
             if !board.updatingRelay && !board.legacyRelay && (board.pairedID == nil || !board.connected) {
                 HeaderSection {
                     if board.hardware == .unibrows && !board.lastError.isEmpty {
@@ -611,7 +626,10 @@ struct BoardSettingsView: View {
         }
         .navigationTitle("Board")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await app.refreshHotspot() }
+        .task(id: board.hardware) {
+            bluetoothSteps = false
+            if board.hardware == .esp32 { await app.refreshHotspot() }
+        }
         .task(id: board.connected) { stuck = false; stuck = await BoardRepairHint.wait(connected: board.connected) }
     }
 }

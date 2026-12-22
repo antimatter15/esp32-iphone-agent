@@ -53,7 +53,7 @@ struct FirmwareReminder {
 
     var busy: Bool { phase == .downloading || phase == .sending || phase == .restarting }
     /// The connected board's release channel (BoardStatus.releaseTarget): the USB board's, or a StopWatch's own.
-    var target: String? { app.board.connected ? app.board.status?.releaseTarget : nil }
+    var target: String? { app.board.hardware == .esp32 && app.board.connected ? app.board.status?.releaseTarget : nil }
     var updatable: Bool { target != nil }
     /// The release found is for this board's channel (another board may have been connected when it was looked up).
     private var releaseFits: Bool { release?.channel == target }

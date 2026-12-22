@@ -12,38 +12,54 @@ struct DiagnosticsView: View {
     var body: some View {
         List {
             HeaderSection("Tests") {
-                test("BLE bench (256 KB)", "speedometer") { await app.bench() }
-                test("Snap latency", "camera.viewfinder") { await app.snapTest() }
+                if board.hardware == .esp32 {
+                    test("BLE bench (256 KB)", "speedometer") { await app.bench() }
+                    test("Snap latency", "camera.viewfinder") { await app.snapTest() }
+                }
                 if !MockMode.on { test("LLM ping", "bolt") { await app.pingLLM() } }
-                test("Background test (10 min)", "moon.zzz") { await app.backgroundTest() }
+                if board.hardware == .esp32 {
+                    test("Background test (10 min)", "moon.zzz") { await app.backgroundTest() }
+                }
                 Button { export() } label: { Label("Export traces", systemImage: "square.and.arrow.up") }
             }
-            HeaderSection("BLE") {
-                row("App-side video kbps", f(metrics.bleKbps))
-                row("Board BLE kbps", f(board.status?.ble?.kbps))
-                row("Bench kbps", f(metrics.benchKbps))
-                row("MTU (app / board)", "\(metrics.mtu) / \(board.status?.ble?.mtu.map(String.init) ?? "–")")
-                row("PHY", board.status?.ble?.phy.map { "\($0)M" } ?? "–")
-                row("Drops (app / board)", "\(metrics.drops) / \(board.status?.ble?.drop.map(String.init) ?? "–")")
-                row("Status age", String(format: "%.1f s", metrics.statusAge))
-            }
-            HeaderSection("Video") {
-                row("Path", board.status?.udp?.n == 1 ? "Wi-Fi" : "BLE")
-                row("Board Wi-Fi kbps", f(board.status?.udp?.kbps))
-                row("Wi-Fi resends / drops (board)", "\(board.status?.udp?.nack.map(String.init) ?? "–") / \(board.status?.udp?.drop.map(String.init) ?? "–")")
-                row("AirPlay kbps", f(board.status?.kbps))
-                row("AirPlay fps", f(board.status?.fps, "%.1f"))
-                row("IDR interval (board / app)", "\(board.status?.idr.map { "\($0) ms" } ?? "–") / \(f(metrics.idrIntervalMs)) ms")
-                row("GOP buffered", board.status?.gop.map { "\($0 / 1024) KB" } ?? "–")
-                row("Resolution", board.status.map { "\($0.w ?? 0) x \($0.h ?? 0)" } ?? "–")
-                if DeviceKind.isPad {  // the iPad fits its screen into that display: the frames have the screen's shape
-                    row("Frames", feed.size.width > 0 ? "\(Int(feed.size.width)) x \(Int(feed.size.height))" : "–")
+            if board.hardware == .esp32 {
+                HeaderSection("BLE") {
+                    row("App-side video kbps", f(metrics.bleKbps))
+                    row("Board BLE kbps", f(board.status?.ble?.kbps))
+                    row("Bench kbps", f(metrics.benchKbps))
+                    row("MTU (app / board)", "\(metrics.mtu) / \(board.status?.ble?.mtu.map(String.init) ?? "–")")
+                    row("PHY", board.status?.ble?.phy.map { "\($0)M" } ?? "–")
+                    row("Drops (app / board)", "\(metrics.drops) / \(board.status?.ble?.drop.map(String.init) ?? "–")")
+                    row("Status age", String(format: "%.1f s", metrics.statusAge))
                 }
-                row("Decoded fps", f(metrics.fps, "%.1f"))
-                row("Decode", f(metrics.decodeMs, "%.1f") + " ms")
-                row("Snap -> decoded", f(metrics.snapMs) + " ms")
-                row("Decode errors (bg)", "\(metrics.decodeErrors) (\(metrics.backgroundDecodeErrors))")
-                if !feed.note.isEmpty { Text(feed.note).font(.caption) }
+                HeaderSection("Video") {
+                    row("Path", board.status?.udp?.n == 1 ? "Wi-Fi" : "BLE")
+                    row("Board Wi-Fi kbps", f(board.status?.udp?.kbps))
+                    row("Wi-Fi resends / drops (board)", "\(board.status?.udp?.nack.map(String.init) ?? "–") / \(board.status?.udp?.drop.map(String.init) ?? "–")")
+                    row("AirPlay kbps", f(board.status?.kbps))
+                    row("AirPlay fps", f(board.status?.fps, "%.1f"))
+                    row("IDR interval (board / app)", "\(board.status?.idr.map { "\($0) ms" } ?? "–") / \(f(metrics.idrIntervalMs)) ms")
+                    row("GOP buffered", board.status?.gop.map { "\($0 / 1024) KB" } ?? "–")
+                    row("Resolution", board.status.map { "\($0.w ?? 0) x \($0.h ?? 0)" } ?? "–")
+                    if DeviceKind.isPad {  // the iPad fits its screen into that display: the frames have the screen's shape
+                        row("Frames", feed.size.width > 0 ? "\(Int(feed.size.width)) x \(Int(feed.size.height))" : "–")
+                    }
+                    row("Decoded fps", f(metrics.fps, "%.1f"))
+                    row("Decode", f(metrics.decodeMs, "%.1f") + " ms")
+                    row("Snap -> decoded", f(metrics.snapMs) + " ms")
+                    row("Decode errors (bg)", "\(metrics.decodeErrors) (\(metrics.backgroundDecodeErrors))")
+                    if !feed.note.isEmpty { Text(feed.note).font(.caption) }
+                }
+            } else {
+                HeaderSection("Unibrows") {
+                    row("Bluetooth device", board.name.isEmpty ? "AgentRelay" : board.name)
+                    row("Connection", board.connected ? "Connected" : "Disconnected")
+                    row("Firmware", board.relayVersion ?? "–")
+                    if let relay = board.relay {
+                        row("Input", relay.keyboard ? "Pointer and keyboard" : "Pointer")
+                    }
+                    row("Screen source", "ReplayKit")
+                }
             }
             HeaderSection("Agent") {
                 row("LLM first token / total", "\(f(metrics.llmFirstMs)) / \(f(metrics.llmTotalMs)) ms")
@@ -64,31 +80,33 @@ struct DiagnosticsView: View {
                 if let line = metrics.backgroundSummary { Text(verbatim: line).font(.caption) }
                 if let line = CrashReports.last { Text(verbatim: "iOS: " + line).font(.caption) }
             }
-            HeaderSection("Board") {
-                row("Uptime", board.status?.up.map { "\($0 / 1000) s" } ?? "–")
-                row("Reset reason", board.status?.rst ?? "–")
-                row("Heap", board.status?.heap.map { "\($0 / 1024) KB" } ?? "–")
-                row("PSRAM", board.status?.psram.map { "\($0 / 1024) KB" } ?? "–")
-                row("USB", board.status?.usb ?? "–")
-                if board.status?.isWirelessHID == true { row("Bluetooth HID", board.status?.hid ?? "–") }
-                row("Network", "\(board.status?.net ?? "–") \(board.status?.ip ?? "")")
-            }
-            if app.lanMode {
-                HeaderSection {
-                    row("Board's Wi-Fi", app.lanSSID ?? board.net?.ssid ?? "–")
-                    row("This device on it", app.phoneOnBoardLAN ? "yes" : "no")
-                    row("Video channel", app.wifiVideo.active ? "Wi-Fi" : "down (BLE)")
-                    row("Local Network permission", LocalNetworkPermission.granted ? "allowed" : "not confirmed")
-                    if let hint = lanHint { Text(hint).font(.caption) }
-                } header: {
-                    Text("LAN")
+            if board.hardware == .esp32 {
+                HeaderSection("Board") {
+                    row("Uptime", board.status?.up.map { "\($0 / 1000) s" } ?? "–")
+                    row("Reset reason", board.status?.rst ?? "–")
+                    row("Heap", board.status?.heap.map { "\($0 / 1024) KB" } ?? "–")
+                    row("PSRAM", board.status?.psram.map { "\($0 / 1024) KB" } ?? "–")
+                    row("USB", board.status?.usb ?? "–")
+                    if board.status?.isWirelessHID == true { row("Bluetooth HID", board.status?.hid ?? "–") }
+                    row("Network", "\(board.status?.net ?? "–") \(board.status?.ip ?? "")")
+                }
+                if app.lanMode {
+                    HeaderSection {
+                        row("Board's Wi-Fi", app.lanSSID ?? board.net?.ssid ?? "–")
+                        row("This device on it", app.phoneOnBoardLAN ? "yes" : "no")
+                        row("Video channel", app.wifiVideo.active ? "Wi-Fi" : "down (BLE)")
+                        row("Local Network permission", LocalNetworkPermission.granted ? "allowed" : "not confirmed")
+                        if let hint = lanHint { Text(hint).font(.caption) }
+                    } header: {
+                        Text("LAN")
+                    }
                 }
             }
         }
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $shareURL) { ShareSheet(items: [$0]) }
-        .task { if app.lanMode { await app.refreshHotspot() } }
+        .task { if board.hardware == .esp32 && app.lanMode { await app.refreshHotspot() } }
     }
 
     /// The likely LAN-mode failure, from what the board and the phone each report.
@@ -97,7 +115,7 @@ struct DiagnosticsView: View {
         if s?.net == "none" { return String(localized: "The board is not on the Wi-Fi. Check the network and password in Settings › Board.") }
         guard s?.net == "sta" else { return nil }
         if !LocalNetworkPermission.granted && !app.wifiVideo.active {
-            return String(localized: "Local Network permission is off, so the screen comes over slow BLE. Allow it in Settings › ESP32 Agent › Local Network.")
+            return String(localized: "Local Network permission is off, so the screen comes over slow BLE. Allow it in Settings › Uni Manina › Local Network.")
         }
         if !app.phoneOnBoardLAN {
             return String(localized: "This device and the board are on different networks; Screen Mirroring won't find the board.")

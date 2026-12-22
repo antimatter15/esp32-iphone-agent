@@ -251,6 +251,22 @@ enum LaunchAsk: String, Identifiable {
     var id: String { rawValue }
 }
 
+extension Hardware {
+    /// Only fixed capability descriptions go to the planner. Never include a peripheral's advertised text.
+    func plannerContext(connected: Bool, keyboard: Bool?, localCapture: Bool) -> String {
+        let connection = connected ? "connected" : "disconnected"
+        switch self {
+        case .unibrows:
+            let profile = !connected || keyboard == nil ? "Check the active profile before typing."
+                : keyboard == true ? "Keyboard input is enabled." : "Only the pointer is active. Enable Keyboard for hardware typing."
+            return "Uni Manina uses Unibrows (AgentRelay over Bluetooth, \(connection)). AgentRelay2 is the pointer and AgentRelay2KB adds typing. \(profile) Check AssistiveTouch for the pointer. Share the screen via the Uni Manina ReplayKit broadcast. No USB, Screen Mirroring or board Wi-Fi is required."
+        case .esp32:
+            let screen = localCapture ? "The iPhone uses Screen Recording." : "Use Screen Mirroring to the board."
+            return "Uni Manina uses ESP32 Agent (\(connection)). \(screen)"
+        }
+    }
+}
+
 extension AppModel {
     /// The chat's model: the free line's own chat (a Manina AI key pays with its plan), else the user's own model
     /// with their key, like every other text call (Settings.client).
@@ -259,6 +275,8 @@ extension AppModel {
             try await Task.sleep(nanoseconds: 900_000_000)
             return #"{"say":"Here is the plan.","intent":{"name":"7 AM daily alarm","prompt":"Set an alarm for 7:00 AM that repeats every day, then save it","steps":["Open Clock › Alarms","Tap + and type 0700","Set Repeat to every day","Tap Save"],"minutes":1,"read_only":false,"icon":"alarm.fill","color":"blue"}}"#
         }
+        let context = board.hardware.plannerContext(connected: board.connected, keyboard: board.relay?.keyboard, localCapture: onDeviceCapture)
+        let system = system + "\n\n" + context + " For questions about this setup, answer in say without proposing a task. Switch devices in Settings > Board > Hardware."
         if settings.provider == .handsyTrial { return try await Trial.shared.chat(system: system, messages: messages, image: image) }
         let transcript = messages.map { ($0["role"] == "user" ? "User: " : "You: ") + ($0["content"] ?? "") }.joined(separator: "\n\n")
         return try await settings.client("planner").chat(system: system, text: transcript, image: image, maxTokens: 1200,
@@ -267,7 +285,7 @@ extension AppModel {
 
     /// The first thing missing before a run, and the setup page that fixes it.
     var blocker: (text: LocalizedStringKey, page: SetupPage)? {
-        if !board.connected { return ("Connect the board", .connect) }
+        if !board.connected { return (board.hardware == .unibrows ? "Connect Unibrows" : "Connect ESP32 Agent", .connect) }
         if board.status?.needsWirelessPointer == true { return ("Pair the Bluetooth pointer", .act) }
         if let status = board.status, status.board != nil, status.inputState == nil { return ("Waiting for the mouse…", .act) }
         if !onDeviceCapture && board.status?.ap != "streaming" { return ("Start Screen Mirroring", .see) }
@@ -300,7 +318,7 @@ extension AppModel {
         if recorder.busy { return String(localized: "A recording is going. Finish it first.") }
         guard let blocker else { return nil }
         switch blocker.page {
-        case .connect: return String(localized: "Connect the board")
+        case .connect: return String(localized: "Connect \(board.hardware.title)")
         case .see: return String(localized: "Start Screen Mirroring")
         case .brain: return String(localized: "Set up the model")
         default:

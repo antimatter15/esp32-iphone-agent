@@ -16,6 +16,7 @@ import UIKit
 
     /// What the check found; nil = not looked at yet (its row shows as checking).
     struct Facts {
+        var hardware: Hardware = .esp32
         var boardChecked = false        // the board's status was read (until then every row is checking)
         var connected = false
         var status: BoardStatus?
@@ -46,6 +47,7 @@ import UIKit
         defer { running = false }
         (verdict, reportLine) = (nil, nil)
         var facts = Facts()
+        facts.hardware = app.board.hardware
         show(facts)
         if app.board.connected { try? await app.board.refreshStatus() }
         facts.boardChecked = true
@@ -122,13 +124,15 @@ import UIKit
 
     static func rows(_ f: Facts) -> [Row] {
         let s = f.status
+        let relay = f.hardware == .unibrows
         func row(_ item: Item, _ level: Level, _ detail: String = "") -> Row { Row(item: item, level: level, detail: detail) }
-        guard f.boardChecked else { return Item.allCases.map { row($0, .checking) } }
+        let items = Item.allCases.filter { !relay || $0 != .mirroring }
+        guard f.boardChecked else { return items.map { row($0, .checking) } }
         guard f.connected, let s else {
-            return [row(.board, .bad, String(localized: "Not connected"))]
-                + Item.allCases.dropFirst().map { $0 == .model ? modelRow(f) : row($0, .skip) }
+            return [row(.board, .bad, relay ? "Unibrows disconnected" : String(localized: "Not connected"))]
+                + items.dropFirst().map { $0 == .model ? modelRow(f) : row($0, .skip) }
         }
-        var out = [row(.board, .ok, String(localized: "Connected"))]
+        var out = [row(.board, .ok, relay ? "Unibrows · \(s.name ?? "AgentRelay")" : String(localized: "Connected"))]
         let version = Firmware.version(of: s).description
         out.append(f.firmwareBelowMinimum ? row(.firmware, .bad, String(localized: "\(version), too old for this app"))
                    : f.firmwareOutdated ? row(.firmware, .warn, String(localized: "\(version), an update is available"))
@@ -147,17 +151,19 @@ import UIKit
             out.append(s.hid == "ok" ? row(.bluetooth, .ok, String(localized: "Connected"))
                        : row(.bluetooth, .bad, String(localized: "Not connected in Settings › Bluetooth")))
         }
-        if f.screenRecording {
-            out.append(row(.mirroring, .skip, String(localized: "Not used (Screen Recording)")))
-        } else if s.ap == "other" {
-            out.append(row(.mirroring, .bad, String(localized: "Another device is mirroring to the board")))
-        } else if s.ap != "streaming" {
-            out.append(row(.mirroring, .bad, String(localized: "Off")))
-        } else {
-            switch f.frames {
-            case nil: out.append(row(.mirroring, .checking))
-            case true?: out.append(row(.mirroring, .ok, String(localized: "Live")))
-            case false?: out.append(row(.mirroring, .bad, String(localized: "On, but the picture is frozen")))
+        if !relay {
+            if f.screenRecording {
+                out.append(row(.mirroring, .skip, String(localized: "Not used (Screen Recording)")))
+            } else if s.ap == "other" {
+                out.append(row(.mirroring, .bad, String(localized: "Another device is mirroring to the board")))
+            } else if s.ap != "streaming" {
+                out.append(row(.mirroring, .bad, String(localized: "Off")))
+            } else {
+                switch f.frames {
+                case nil: out.append(row(.mirroring, .checking))
+                case true?: out.append(row(.mirroring, .ok, String(localized: "Live")))
+                case false?: out.append(row(.mirroring, .bad, String(localized: "On, but the picture is frozen")))
+                }
             }
         }
         switch f.pointer {
@@ -193,7 +199,9 @@ import UIKit
         let s = f.status
         let (text, fix): (String, Fix?) = switch (first.item, first.level) {
         case (.board, _):
-            (String(localized: "The board isn't connected. Keep it powered and near this iPhone."), .connect)
+            (f.hardware == .unibrows
+                ? String(localized: "Wake your Unibrows relay and connect to its AgentRelay Bluetooth profile.")
+                : String(localized: "The board isn't connected. Keep it powered and near this iPhone."), .connect)
         case (.firmware, .bad):
             (String(localized: "The board's firmware is too old for this app. Update it."), .updateFirmware)
         case (.firmware, _):

@@ -10,7 +10,18 @@ enum Hardware: String, CaseIterable, Identifiable {
     // The first dual-protocol build remembered only the peripheral and its advertised name.
     static func restored(saved: String?, paired: Bool, name: String) -> Self {
         if let saved, let hardware = Self(rawValue: saved) { return hardware }
-        return paired && !name.hasPrefix("AgentRelay") ? .esp32 : .unibrows
+        return paired && !name.hasPrefix("AgentRelay") && name != "Unibrows" ? .esp32 : .unibrows
+    }
+
+    /// A peripheral name describes a Bluetooth profile, not the protocol to use.
+    var bluetoothName: String { self == .unibrows ? "AgentRelay" : title }
+
+    func pairingHelp(name: String) -> String {
+        if self == .unibrows {
+            let profile = name.hasPrefix("AgentRelay") ? name : bluetoothName
+            return String(localized: "Pairing failed. In Settings › Bluetooth, forget \(profile), then wake your Unibrows relay and scan again.")
+        }
+        return String(localized: "Pairing failed. Replug the board, then forget \(name.isEmpty ? title : name) in Settings › Bluetooth.")
     }
 
     @MainActor var service: CBUUID { self == .unibrows ? UnibrowsLink.service : BoardUUID.service }
@@ -18,9 +29,12 @@ enum Hardware: String, CaseIterable, Identifiable {
     @MainActor var scanServices: [CBUUID] { self == .unibrows ? [service, CBUUID(string: "1812")] : [service] }
 
     @MainActor func accepts(name: String, services: [CBUUID]) -> Bool {
+        // Do not guess when an advertisement lists both incompatible control protocols.
+        let other: Hardware = self == .unibrows ? .esp32 : .unibrows
+        guard !services.contains(other.service) else { return false }
         if services.contains(service) { return true }
         // Some relay profiles advertise only HID. Never claim another nearby mouse or keyboard.
-        return self == .unibrows && name.hasPrefix("AgentRelay") && !services.contains(BoardUUID.service)
+        return self == .unibrows && name.hasPrefix("AgentRelay") && (services.isEmpty || services.contains(CBUUID(string: "1812")))
     }
 }
 
@@ -164,8 +178,7 @@ enum RelayReconnect: Equatable {
         relay = device
         connectionDeadline?.cancel()
         stopScan()
-        pairedID = p.identifier
-        UserDefaults.standard.set(p.identifier.uuidString, forKey: Self.pairedKey)
+        rememberConnection(p.identifier)
         readySince = now()
         linking = false
         connected = true
@@ -221,11 +234,11 @@ enum RelayReconnect: Equatable {
         self.mock = mock
         super.init()
         commands.boardStatus = { [weak self] in self?.currentStatus }
-        pairedID = UserDefaults.standard.string(forKey: Self.pairedKey).flatMap(UUID.init)
         commands.transport = self
         if mock { hardware = .esp32; return }
-        hardware = Hardware.restored(saved: UserDefaults.standard.string(forKey: Hardware.key),
-                                     paired: pairedID != nil, name: BoardName.current)
+        pairedID = UserDefaults.standard.string(forKey: Self.pairedKey).flatMap(UUID.init)
+        hardware = Self.savedHardware()
+        UserDefaults.standard.set(hardware.rawValue, forKey: Hardware.key)
         central = CBCentralManager(delegate: self, queue: .main, options: [
             CBCentralManagerOptionRestoreIdentifierKey: "iphone-agent-central",
             CBCentralManagerOptionShowPowerAlertKey: true,
@@ -270,18 +283,31 @@ enum RelayReconnect: Equatable {
         }
     }
 
+    private static func savedHardware(in defaults: UserDefaults = .standard) -> Hardware {
+        Hardware.restored(saved: defaults.string(forKey: Hardware.key),
+                          paired: defaults.string(forKey: pairedKey).flatMap(UUID.init) != nil,
+                          name: defaults.string(forKey: BoardName.key) ?? "")
+    }
+
+    // The simulated ESP32 is independent of the user's physical hardware choice.
+    var pickerSelection: Hardware { mock ? Self.savedHardware() : hardware }
+
+    private func rememberConnection(_ id: UUID) {
+        pairedID = id
+        UserDefaults.standard.set(id.uuidString, forKey: Self.pairedKey)
+        UserDefaults.standard.set(hardware.rawValue, forKey: Hardware.key)
+        BoardName.seen(name.isEmpty ? hardware.bluetoothName : name)
+    }
+
     /// Demo sessions have no Bluetooth central. Save the real selection for
     /// the next launch without ever sending commands through a simulated link.
     static let resumeSetupKey = "resumeHardwareSetupAfterDemo"
 
     func prepareHardwareAfterDemo(_ selection: Hardware, defaults: UserDefaults = .standard) {
         guard mock else { return }
-        let saved = Hardware.restored(saved: defaults.string(forKey: Hardware.key),
-                                      paired: defaults.string(forKey: Self.pairedKey) != nil,
-                                      name: defaults.string(forKey: BoardName.key) ?? "")
-        if saved != selection {
+        if Self.savedHardware(in: defaults) != selection {
             defaults.removeObject(forKey: Self.pairedKey)
-            defaults.set(selection.title, forKey: BoardName.key)
+            defaults.set(selection.bluetoothName, forKey: BoardName.key)
         }
         defaults.set(selection.rawValue, forKey: Hardware.key)
         defaults.set(true, forKey: Self.resumeSetupKey)
@@ -303,7 +329,7 @@ enum RelayReconnect: Equatable {
             pairingLost = false
             failures = 0
             encryptFailures = 0
-            BoardName.seen(selection.title)
+            BoardName.seen(selection.bluetoothName)
             hardware = selection
         }
         UserDefaults.standard.set(selection.rawValue, forKey: Hardware.key)
@@ -395,7 +421,7 @@ enum RelayReconnect: Equatable {
         lastStatus = nil
         wirelessBoardID = nil
         signalStrength = nil
-        UserDefaults.standard.removeObject(forKey: Self.pairedKey)
+        if !mock { UserDefaults.standard.removeObject(forKey: Self.pairedKey) }
         setDisconnected()
     }
 
@@ -447,13 +473,11 @@ enum RelayReconnect: Equatable {
     /// The board takes new phones only in the 3 minutes after power-on (ble_link.cpp PAIR_WINDOW_MS); outside them
     /// it drops a new bond, and iOS then keeps a bond the board no longer has. Fix: replug the board, forget it on
     /// the phone, pair again. Apps cannot forget a bond themselves.
-    static var forgetBoard: String {
-        String(localized: "Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
-    }
+    private var forgetBoard: String { hardware.pairingHelp(name: name) }
 
     /// iOS says "Peer removed pairing information" when the board was reflashed or refused a new bond.
     private func describe(_ error: Error?) -> String {
-        if (error as? CBError)?.code == .peerRemovedPairingInformation { pairingLost = true; return Self.forgetBoard }
+        if (error as? CBError)?.code == .peerRemovedPairingInformation { pairingLost = true; return forgetBoard }
         return error?.localizedDescription ?? "connect failed"
     }
 
@@ -463,7 +487,7 @@ enum RelayReconnect: Equatable {
         // devices): iOS keeps failing to encrypt until the phone forgets the board, so say how.
         encryptFailures = message.localizedCaseInsensitiveContains("encrypt") ? encryptFailures + 1 : 0
         if encryptFailures >= 2 { pairingLost = true }
-        lastError = pairingLost ? Self.forgetBoard : message
+        lastError = pairingLost ? forgetBoard : message
         log("BLE setup failed: \(message)")
         if hardware == .unibrows && retry {
             // A timeout should offer live profiles instead of cycling a cached ID.
@@ -509,7 +533,6 @@ enum RelayReconnect: Equatable {
         }
         peripheral.delegate = self
         name = advertised[peripheral.identifier] ?? peripheral.name ?? name
-        BoardName.seen(name)
         connecting = true
         lastError = ""
         log("BLE connecting to \(name)")
@@ -631,7 +654,7 @@ enum RelayReconnect: Equatable {
         if let board = merged.name, !board.isEmpty, board != name {
             log("board name: \(board) (was \(name.isEmpty ? "–" : name))")
             name = board
-            BoardName.seen(board)
+            if connected && !mock { BoardName.seen(board) }
             if let id = peripheral?.identifier { advertised[id] = board }
         }
         statusRevision += 1
@@ -733,7 +756,6 @@ extension BoardLink: CBCentralManagerDelegate {
             let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
             guard scanning, p.state != .disconnecting, hardware.accepts(name: name, services: services) else { return }
             if let local { advertised[p.identifier] = local }
-            BoardName.seen(name)
             discovered(p, name: name, rssi: rssi.intValue)
         }
     }
@@ -743,7 +765,6 @@ extension BoardLink: CBCentralManagerDelegate {
             guard p === peripheral else { return }
             guard !linking, !connected else { return }
             name = advertised[p.identifier] ?? p.name ?? name
-            BoardName.seen(name)
             beginDiscovery(p)
         }
     }
@@ -782,7 +803,7 @@ extension BoardLink: CBCentralManagerDelegate {
                 Task { try? await Task.sleep(for: .milliseconds(600)); self.scan() }
                 return
             }
-            if let error { lastError = pairingLost ? Self.forgetBoard : describe(error) }
+            if let error { lastError = pairingLost ? forgetBoard : describe(error) }
             retryTask?.cancel()
             retryTask = Task { [weak self] in
                 guard (try? await Task.sleep(nanoseconds: 2_000_000_000)) != nil else { return }
@@ -941,8 +962,7 @@ extension BoardLink: CBPeripheralDelegate {
                         linking = false
                         lastError = ""
                         pairingLost = false
-                        pairedID = p.identifier
-                        UserDefaults.standard.set(p.identifier.uuidString, forKey: Self.pairedKey)
+                        rememberConnection(p.identifier)
                         readySince = now()
                         commands.linkUp()
                         startFullStatusReads()
@@ -973,9 +993,20 @@ extension BoardLink: CBPeripheralDelegate {
 /// was seen it is the app's own name, which a board on this build's firmware carries too.
 enum BoardName {
     static let key = "boardFamilyName"
-    /// Before any board was seen: the firmware's own default, not the app's name (a store build is "Manina AI",
-    /// its board still "ESP32 Agent").
-    nonisolated static var current: String { UserDefaults.standard.string(forKey: key) ?? "ESP32 Agent" }
+    /// Older builds shared a last-seen name across protocols, including devices only seen during a scan.
+    nonisolated static var current: String {
+        let defaults = UserDefaults.standard
+        return displayName(saved: defaults.string(forKey: key), selection: defaults.string(forKey: Hardware.key))
+    }
+
+    nonisolated static func displayName(saved: String?, selection: String?) -> String {
+        if selection == "unibrows" {
+            if let saved, saved.hasPrefix("AgentRelay") { return saved }
+            return "AgentRelay"
+        }
+        if selection == "esp32", saved?.hasPrefix("AgentRelay") == true || saved == "Unibrows" { return "ESP32 Agent" }
+        return saved ?? "ESP32 Agent"
+    }
 
     /// "ESP32 Agent 7C3E" → "ESP32 Agent"; a name without the suffix is kept whole.
     nonisolated static func family(_ name: String) -> String? {

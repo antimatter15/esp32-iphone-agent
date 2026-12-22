@@ -6,7 +6,14 @@ This is a local adaptation of [ESP32 iPhone Agent](https://github.com/onehumanbe
 
 On the second welcome screen, tap **Unibrows** or **ESP32 Agent** to preview the device. Confirm your selection with **Get Started**. If you skip the intro, use **Change hardware** on the final screen. You can switch later from the connection screen or **Settings → Board → Hardware**. Switching drops the app’s remembered connection and scans for the selected type. It leaves iOS Bluetooth bonds intact.
 
-New installs start with Unibrows. For an ESP32 Agent, select that board and follow the USB and Screen Mirroring instructions. The ESP32 Agent keeps its own screen source preference on supported builds.
+New installs start with Unibrows. Choose by the firmware and Bluetooth profile. An AgentRelay device using an ESP32-S3 chip still belongs under Unibrows.
+
+| Hardware in Uni Manina | Bluetooth identity | Screen sharing | Firmware |
+| --- | --- | --- | --- |
+| Unibrows | AgentRelay, including AgentRelay2 and AgentRelay2KB | ReplayKit broadcast from this iPhone | Bundled Nordic update on supported nRF52 relays |
+| ESP32 Agent | Manina board service, sometimes advertised under a custom name | AirPlay or Screen Recording on supported builds | ESP32 updater on compatible boards |
+
+The app remembers the ESP32 screen source separately. Demo simulates an ESP32 Agent and keeps the real hardware choice for when you leave Demo.
 
 ## Leaving Demo mode
 

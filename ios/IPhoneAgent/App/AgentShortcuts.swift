@@ -1,7 +1,7 @@
 import AppIntents
 import SwiftUI
 
-/// "Ask ESP32 Agent to …": runs a typed task. A LiveActivityIntent so it runs in the app process in the
+/// "Ask Uni Manina to …": runs a typed task. A LiveActivityIntent so it runs in the app process in the
 /// background (the run itself happens on the Home Screen) and may start the Live Activity.
 struct RunTaskIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Run a Task"
@@ -37,7 +37,7 @@ struct CalibrateIntent: AppIntent {
 
 struct GetStatusIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Status"
-    static let description = IntentDescription("Tells whether the board, Screen Mirroring, calibration and the model are ready.")
+    static let description = IntentDescription("Reports the selected hardware, connection, screen sharing method and model.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
