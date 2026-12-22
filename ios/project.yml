@@ -31,6 +31,8 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
+      - target: UniBroadcast
+        embed: true
       - target: AgentActivity
         embed: true
       - target: ManinaKeyboard  # experimental (exp/manina-keyboard)
@@ -55,7 +57,7 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
-        NSBluetoothAlwaysUsageDescription: The app talks to its USB board over Bluetooth to see the screen and move the pointer.
+        NSBluetoothAlwaysUsageDescription: Connect to your Unibrows relay to move the pointer and type during a task.
         NSLocalNetworkUsageDescription: The app receives the screen from its board over the board's Wi-Fi, and connects to a model server you configure on your local network.
         NSMicrophoneUsageDescription: With Hold to Talk in the chat, the app listens to what you say and turns it into text on this device, so you can tell the agent what to do without typing.
         NSSpeechRecognitionUsageDescription: With Listen to phone audio on, the app turns the sound your iPhone plays while mirroring into text, on this iPhone, so the agent can follow videos and calls. With an M5Stack StopWatch board, it also turns what you say into the board into a task, the same way. Hold to Talk in the chat turns what you say into text the same way.
@@ -66,6 +68,7 @@ targets:
           NSAllowsLocalNetworking: true
         # The second entry is screen-capture only when Config sets IA_CAPTURE_BACKGROUND_MODE (Screen Recording, iOS 27+).
         UIBackgroundModes: [bluetooth-central, $(IA_CAPTURE_BACKGROUND_MODE), $(IA_SPEECH_BACKGROUND_MODE)]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).run.*"]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:  # shared run archives (Settings › Privacy › Export) open as imported runs
@@ -107,6 +110,25 @@ targets:
         # ActivityKit is missing on a Mac running the iPhone app: weak, so the app still launches there
         # (ActivityKitSupport.available keeps Live Activities off).
         OTHER_LDFLAGS: [$(inherited), -weak_framework, ActivityKit]
+  UniBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [UniBroadcast]
+    info:
+      path: UniBroadcast/Info.plist
+      properties:
+        CFBundleDisplayName: Uni Manina
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        IAAppGroup: group.$(IA_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(IA_BUNDLE_ID).broadcast
+        CODE_SIGN_ENTITLEMENTS: UniBroadcast/Broadcast.entitlements
   AgentActivity:
     type: app-extension
     platform: iOS

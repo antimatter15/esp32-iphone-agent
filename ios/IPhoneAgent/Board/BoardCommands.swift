@@ -55,6 +55,15 @@ extension BoardTransport {
 /// Sends the board commands one at a time and matches replies by request id. Port of device.py.
 @MainActor final class CommandChannel: HIDDevice {
     weak var transport: BoardTransport?
+    var relay: UnibrowsLink? { (transport as? BoardLink)?.relay }
+    func relayGesture(_ points: [CGPoint], hold: Bool, still: Double = 0, home: Bool = false, previous: Bool = false) async throws {
+        let link = links
+        await lock.lock()
+        defer { lock.unlock() }
+        guard let relay, link == links else { throw DeviceError(message:"Unibrows link changed") }
+        try await relay.gesture(points,hold:hold,still:still,home:home,previous:previous)
+        last = now(); beat = last
+    }
     private(set) var links = 0  // bumped on every (re)connect, so gestures know to release and re-home
     private let lock = AsyncLock()
     /// The board serves two centrals (this app and a Mac harness) and notifies replies to both: start our ids
@@ -190,6 +199,7 @@ extension BoardTransport {
     @discardableResult
     func send(_ command: String, timeout custom: Double?, checking: () throws -> Void = {}) async throws -> String {
         guard connected, let transport else { throw DeviceError(message: "board not connected") }
+        let link = links
         let timeout = custom ?? Self.timeout(command)
         let name = String(command.split(separator: " ").first ?? "")
         await lock.lock()
@@ -199,6 +209,13 @@ extension BoardTransport {
         if !releasesInput { try Task.checkCancellation() }
         try checking()
         let started = now()
+        guard links == link else { throw DeviceError(message:"Input link changed") }
+        if let relay {
+            let answer = try await relay.send(command)
+            beat = now()
+            if command != "ping" { last = beat; onTiming?(name,(beat-started)*1000) }
+            return answer
+        }
         let id = nextID
         nextID += 1
         let reply: BoardReply

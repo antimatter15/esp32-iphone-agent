@@ -15,6 +15,7 @@ import os
     }
 
     let settings = Settings()
+    let relayCapture = RelayCapture()
     let board = BoardLink(mock: MockMode.on)
     let feed: VideoFeed  // AirPlay, through the board
     /// What the agent, the pointer and the run's recording look at: `feed`, or on iOS 27+ the phone's own capture
@@ -236,6 +237,13 @@ import os
         feed.metrics = metrics
 
         let say: (String) -> Void = { [weak self] in self?.say($0) }
+        relayCapture.connected = { [weak board] in board?.connected == true }
+        relayCapture.onEnd = { [weak self] in Task { await self?.stopAgent(by: "screen sharing ended") } }
+        board.onRelayStop = { [weak self] in Task { await self?.stopAgent(by: "relay button") } }
+        board.relayPermitted = { [weak self] in
+            guard let self else { return false }
+            return UIApplication.shared.applicationState == .active || self.screen.live
+        }
         board.log = say
         board.commands.log = say
         pointer.log = say
@@ -313,6 +321,15 @@ import os
             if on { LocalNetworkPermission.granted = true }
         }
         board.onStatus = { [weak self] s in
+            if let self, self.board.relay != nil, self.screen.source !== self.relayCapture {
+                self.captureBackend = .onDevice
+                self.screen.select(self.relayCapture, frames: self.relayCapture.$frame)
+                self.board.commands.ownScreen = true
+                self.wifiVideo.stop()
+                DebugLog.write("capture: Unibrows ReplayKit ready")
+            } else if let self, self.board.relay == nil, self.screen.source === self.relayCapture {
+                self.setCaptureBackend(.airPlay)
+            }
             self?.statusRefreshError = nil
             self?.noteCLISession(BoardYield.cliSession(owner: s.owner), from: "status owner \(s.owner ?? "-")")
             let started = s.ap == "streaming" && self?.feed.mirroring == false

@@ -29,6 +29,57 @@ import Foundation
     @Published private(set) var signalStrength: Int?
 
     let commands = CommandChannel()
+    @Published private(set) var relay: UnibrowsLink?
+    var onRelayStop: () -> Void = {}
+    var relayPermitted: () -> Bool = { false }
+    private var relayVersion: String?
+    private var relayMode: Bool?
+    private var relaySequence: UInt32?
+    private var switchPending = false
+
+    func enableRelayKeyboard() {
+        guard let relay, !relay.keyboard, !relay.firmware.hasPrefix("ESP"), !switchPending else { return }
+        switchPending = true
+        relay.peer.writeValue(Data([7]), for: relay.output, type: .withResponse)
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard switchPending else { return }
+            switchPending = false
+            retryDiscovery()
+        }
+    }
+
+    private func readyRelay(_ p: CBPeripheral) {
+        guard linking, let revision = relayVersion, let last = relaySequence, let kb = relayMode,
+              let cmd = chars[UnibrowsLink.command], let feedback = chars[UnibrowsLink.receipt] else { return }
+        guard AbsolutePointerCommand.supportsFirmware(revision) else {
+            failConnection("Update the relay firmware using Unibrows.", retry: false); return
+        }
+        let device = UnibrowsLink(peer: p, output: cmd, feedback: feedback, keyboard: kb, firmware: revision, name: name, last: last)
+        device.lost = { [weak self] in self?.dropLink() }
+        device.permits = { [weak self] in self?.relayPermitted() == true }
+        relay = device
+        connectionDeadline?.cancel()
+        stopScan()
+        pairedID = p.identifier
+        UserDefaults.standard.set(p.identifier.uuidString, forKey: Self.pairedKey)
+        readySince = now()
+        linking = false
+        connected = true
+        pairingLost = false
+        lastError = ""
+        failures = 0; encryptFailures = 0
+        commands.linkUp()
+        var state = BoardStatus()
+        state.abs = 1; state.hid = "ok"; state.board = "unibrows"; state.name = name
+        if let version = revision.split(separator:" ").first(where: { $0.first?.isNumber == true }) {
+            state.fw = FirmwareVersion(version.prefix(while: { $0 != "-" }).split(separator:".").compactMap { Int($0) })
+        }
+        updateStatus(state)
+        onLinkUp?()
+        log("Unibrows ready: " + name + " " + revision)
+    }
+
     var onVideo: ((Data) -> Void)?
     var onStatus: ((BoardStatus) -> Void)?
     var onLinkUp: (() -> Void)?
@@ -94,6 +145,7 @@ import Foundation
                 try await Task.sleep(for: .milliseconds(200))
             }
         }
+        if let relay, connected { relay.peer.readRSSI(); return }
         guard connected, let peripheral, let characteristic = chars[BoardUUID.status] else {
             let message = !lastError.isEmpty ? lastError : pairedID == nil
                 ? String(localized: "Tap Board to choose a device.")
@@ -118,7 +170,7 @@ import Foundation
         lastError = ""
         scanning = true
         scanStarted = now()
-        central.scanForPeripherals(withServices: [BoardUUID.service], options: nil)
+        central.scanForPeripherals(withServices: [BoardUUID.service,UnibrowsLink.service,CBUUID(string:"1812")], options: nil)
         log("BLE scanning for board service")
         scanDeadline?.cancel()
         scanDeadline = Task { [weak self] in
@@ -129,7 +181,7 @@ import Foundation
             }
         }
         // A board already connected by another app may no longer advertise.
-        for p in central.retrieveConnectedPeripherals(withServices: [BoardUUID.service]) {
+        for p in central.retrieveConnectedPeripherals(withServices: [BoardUUID.service,UnibrowsLink.service]) {
             discovered(p, name: p.name ?? BoardName.current, rssi: 0)
         }
     }
@@ -262,7 +314,7 @@ import Foundation
         if peripheral.state == .connected {
             connecting = false
             linking = true
-            peripheral.discoverServices([BoardUUID.service])
+            peripheral.discoverServices([BoardUUID.service,UnibrowsLink.service,UnibrowsLink.info])
         } else { central.connect(peripheral, options: nil) }
     }
 
@@ -404,6 +456,8 @@ import Foundation
         let was = connected
         connected = false
         linking = false
+        relay?.disconnect()
+        relay = nil; relayVersion = nil; relayMode = nil; relaySequence = nil
         chars = [:]
         subscribed = []
         commands.linkDown()
@@ -443,6 +497,8 @@ extension BoardLink: CBCentralManagerDelegate {
             let local = advertisementData[CBAdvertisementDataLocalNameKey] as? String
             if let local { advertised[p.identifier] = local }
             let name = local ?? advertised[p.identifier] ?? p.name ?? BoardName.current
+            let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
+            guard name.hasPrefix("AgentRelay") || services.contains(BoardUUID.service) || services.contains(UnibrowsLink.service) else { return }
             BoardName.seen(name)
             discovered(p, name: name, rssi: rssi.intValue)
         }
@@ -456,7 +512,7 @@ extension BoardLink: CBCentralManagerDelegate {
             BoardName.seen(name)
             linking = true
             log("board connected, discovering")
-            p.discoverServices([BoardUUID.service])
+            p.discoverServices([BoardUUID.service,UnibrowsLink.service,UnibrowsLink.info])
         }
     }
 
@@ -481,6 +537,12 @@ extension BoardLink: CBCentralManagerDelegate {
             // Dropped while pairing (before the encrypted read): the board refused this phone, outside its window.
             if linking && (error as? CBError)?.code == .peripheralDisconnected { pairingLost = true }
             setDisconnected()
+            if switchPending {
+                switchPending = false
+                forget()
+                Task { try? await Task.sleep(for: .milliseconds(600)); self.scan() }
+                return
+            }
             if let error { lastError = pairingLost ? Self.forgetBoard : describe(error) }
             retryTask?.cancel()
             retryTask = Task { [weak self] in
@@ -504,6 +566,14 @@ extension BoardLink: CBPeripheralDelegate {
         MainActor.assumeIsolated {
             guard p === peripheral else { return }
             if let error { failConnection(error.localizedDescription); return }
+            if let relay = p.services?.first(where: { $0.uuid == UnibrowsLink.service }) {
+                guard let info = p.services?.first(where: { $0.uuid == UnibrowsLink.info }) else {
+                    failConnection("Missing Unibrows firmware information.",retry:false); return
+                }
+                p.discoverCharacteristics([UnibrowsLink.version],for:info)
+                p.discoverCharacteristics([UnibrowsLink.command,UnibrowsLink.receipt,UnibrowsLink.probe],for:relay)
+                return
+            }
             guard let service = p.services?.first(where: { $0.uuid == BoardUUID.service }) else {
                 failConnection(String(localized: "Board service missing. Check the board firmware."), retry: false)
                 return
@@ -517,6 +587,21 @@ extension BoardLink: CBPeripheralDelegate {
             guard p === peripheral else { return }
             if let error { failConnection(error.localizedDescription); return }
             let available = Set((service.characteristics ?? []).map(\.uuid))
+            if service.uuid == UnibrowsLink.info {
+                guard let rev = service.characteristics?.first(where: { $0.uuid == UnibrowsLink.version }) else {
+                    failConnection("No relay version",retry:false); return
+                }
+                p.readValue(for: rev)
+                return
+            }
+            if service.uuid == UnibrowsLink.service {
+                for item in service.characteristics ?? [] { chars[item.uuid] = item }
+                guard let feedback = chars[UnibrowsLink.receipt], chars[UnibrowsLink.command] != nil else {
+                    failConnection("Unibrows needs v3 firmware.",retry:false); return
+                }
+                p.setNotifyValue(true,for:feedback)
+                return
+            }
             guard available.isSuperset(of: BoardUUID.all) else {
                 failConnection(String(localized: "Board firmware is missing required features. Update the firmware."), retry: false); return
             }
@@ -533,6 +618,13 @@ extension BoardLink: CBPeripheralDelegate {
             if let error { failConnection("subscribe \(c.uuid): \(error.localizedDescription)"); return }
             guard c.isNotifying else { return }
             subscribed.insert(c.uuid)
+            if c.uuid == UnibrowsLink.receipt {
+                if let probe = chars[UnibrowsLink.probe] { p.readValue(for:probe) }
+                else if name.hasSuffix("-S3") { relayMode = name == "AgentRelayKB-S3" }
+                else { failConnection("Missing encrypted pairing probe.",retry:false); return }
+                p.readValue(for:c)
+                return
+            }
             if !connected && subscribed.isSuperset(of: [BoardUUID.reply, BoardUUID.status, BoardUUID.video]) {
                 // Reading the encrypted characteristic triggers pairing before setup is marked ready.
                 if let netChar = chars[BoardUUID.net] { p.readValue(for: netChar) }
@@ -544,6 +636,30 @@ extension BoardLink: CBPeripheralDelegate {
         MainActor.assumeIsolated {
             guard p === peripheral else { return }
             lastNotify = now()
+            if [UnibrowsLink.probe,UnibrowsLink.receipt,UnibrowsLink.version].contains(c.uuid) {
+                guard error == nil, let value = c.value else {
+                    failConnection(error?.localizedDescription ?? "Relay read failed"); return
+                }
+                if c.uuid == UnibrowsLink.version { relayVersion = String(decoding:value,as:UTF8.self).trimmingCharacters(in:.controlCharacters) }
+                else if c.uuid == UnibrowsLink.probe { relayMode = value.first == 1 }
+                else if value.count == 6 && value.starts(with:[0xf3,4]), let relay {
+                    p.writeValue(Data([0xf3,5]) + value.suffix(4),for:relay.output,type:.withResponse)
+                    onRelayStop()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        if self.relay === relay { p.writeValue(Data([8]),for:relay.output,type:.withResponse) }
+                    }
+                    return
+                } else if let reply = RelayCommandCompletion.Reply(value), reply.protocolVersion == 3 {
+                    if let relay { relay.receive(reply); return }
+                    relaySequence = reply.sequence
+                } else if linking && c.uuid == UnibrowsLink.receipt {
+                    if value.first == 0xf3 { p.readValue(for:c); return }
+                    failConnection("Unibrows requires command protocol v3.",retry:false); return
+                }
+                readyRelay(p)
+                return
+            }
             if c.uuid == BoardUUID.net {
                 let waiters = netWaiters
                 netWaiters = []

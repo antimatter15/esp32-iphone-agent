@@ -18,8 +18,8 @@ struct WelcomePage: View {
     @State private var drag: Double = 0
 
     private static let frames: [(title: LocalizedStringKey, detail: LocalizedStringKey)] = [
-        ("Meet Manina", "You start the task. Manina uses an ESP32 board to tap on your behalf."),
-        ("Your ESP32 board", "The board pairs over Bluetooth and works as a USB or Bluetooth mouse."),
+        ("Meet Uni Manina", "You start the task. Manina uses your Unibrows relay to tap and type."),
+        ("Your Unibrows relay", "Turn on the relay and AssistiveTouch. Keep the original Unibrows app idle while using Uni Manina."),
         ("What the AI sees", "With your permission, your AI provider receives your task and a screenshot at each step."),
         ("Set up Manina", "Connect your board, then set up screen sharing, the pointer and your AI model.")
     ]

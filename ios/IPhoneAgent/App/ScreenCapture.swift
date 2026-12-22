@@ -44,11 +44,13 @@ extension AppModel {
         prewarmJob?.cancel()
         await prewarmJob?.value
         if feed.streamOn { try? await feed.stream(false) }  // any firmware; a board that is away does not block sharing
-        if #available(iOS 27.0, *), onDeviceCapture, let ownCapture { try await ownCapture.start() }
+        if screen.source === relayCapture { try await relayCapture.start() }
+        else if #available(iOS 27.0, *), onDeviceCapture, let ownCapture { try await ownCapture.start() }
     }
 
     func stopLocalCapture() async {
-        if #available(iOS 27.0, *), let ownCapture { await ownCapture.stop() }
+        if screen.source === relayCapture { relayCapture.stop() }
+        else if #available(iOS 27.0, *), let ownCapture { await ownCapture.stop() }
     }
 
     /// Stop the sharing after a run, queued so an old run's stop cannot end the next run's new session.

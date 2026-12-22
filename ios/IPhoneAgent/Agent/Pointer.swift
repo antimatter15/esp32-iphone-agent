@@ -880,6 +880,11 @@ import UIKit
     /// app's alert or action sheet (Calendar's "Discard Changes", our own "Check the on-screen keyboard" OK) ignores a
     /// still click and takes this one (our test iPhone X: still click 0 of 6, slide 3 of 3, Return 3 of 3).
     func slideClick() async throws {
+        if let channel = device as? CommandChannel, channel.relay != nil {
+            defer { pos = nil }
+            try await clickAgain()
+            return
+        }
         log("tap again: one more press with a slide where the pointer is")
         let (down, back) = Self.slideMoves(absolute ? pos : nil)
         try await device.send("press")
@@ -936,6 +941,11 @@ import UIKit
 
     /// still: seconds to stand still after the press, before moving (a press and drag).
     func drag(_ points: [CGPoint], hold: Bool, still: Double) async throws {
+        if let channel = device as? CommandChannel, channel.relay != nil {
+            defer { pos = nil }
+            try await channel.relayGesture(points,hold:hold,still:still)
+            return
+        }
         try await point(Double(points[0].x), Double(points[0].y))
         do {
             try await device.send("press")
@@ -1074,6 +1084,11 @@ import UIKit
     /// Henry 2026-11-13: back to the app the user left for this one (a task from the quick sheet works there):
     /// a flick to the right along the home bar, iOS's switch to the previous app. Needs firmware 0.2.5's `flick`.
     func switchToPreviousApp() async throws {
+        if let channel = device as? CommandChannel, channel.relay != nil {
+            defer { pos = nil }
+            try await channel.relayGesture([CGPoint(x:0.25,y:0.999),CGPoint(x:0.95,y:0.96)],hold:false,previous:true)
+            return
+        }
         defer { pos = nil }
         if absolute {
             try await point(0.2, 0.999)
@@ -1110,6 +1125,11 @@ import UIKit
     /// A real home-bar flick, independent of consumer-key and keyboard acknowledgements.
     /// `full`: the board's top speed even with the gentle setting (a second try after a flick that did not take).
     func homeSwipe(full: Bool = false) async throws {
+        if let channel = device as? CommandChannel, channel.relay != nil {
+            defer { pos = nil }
+            try await channel.relayGesture([CGPoint(x:0.5,y:1),CGPoint(x:0.5,y:0.15)],hold:false,home:true)
+            return
+        }
         defer { pos = nil }  // edge clamping or a cancelled stroke invalidates the tracked position
         try Task.checkCancellation()
         try await point(0.5, 0.995)

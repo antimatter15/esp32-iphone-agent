@@ -19,13 +19,8 @@ struct ConnectPage: View {
     var body: some View {
         VStack(spacing: Space.xl) {
             PageHeader(mood: board.connected ? .success : board.scanning ? .listening : .sleeping,
-                       title: "Connect the board",
-                       message: board.status?.isWirelessHID == true
-                           ? "Keep the Bluetooth board powered on and near this iPhone."
-                           : wireless
-                           ? "Power the board from any USB charger and keep it near this iPhone. I'll find it over Bluetooth; tap Pair when iOS asks."
-                           : "Connect the board to the USB-C port. I'll find it over Bluetooth; tap Pair when iOS asks.")
-            if !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
+                       title: "Connect Unibrows",
+                       message: "Power on your relay and enable AssistiveTouch. Choose AgentRelay2KB for typing. Tap Pair if iOS asks.")
             Panel {
                 switch board.state {
                 case .unauthorized:
@@ -39,12 +34,14 @@ struct ConnectPage: View {
                     boards
                 }
             }
-            if toBluetooth {
+            if let relay = board.relay {
+                RelayDetails(board: board, relay: relay)
+            } else if toBluetooth {
                 Panel { BluetoothSteps(board: board) }
             } else if board.connected {
                 LightningAdvice(board: board, toBluetooth: $toBluetooth)
             }
-            if !board.connected { FirmwareLinks() }
+
             if !board.connected && !MockMode.on { DemoOffer() }
         }
         .onAppear { board.scan(); autoPair() }
@@ -102,8 +99,8 @@ struct ConnectPage: View {
                 .padding(.top, Space.s)
         } else if !board.connected || (board.signalStrength ?? 0) < -80 {
             Text((board.signalStrength ?? 0) < -80
-                 ? "Weak signal? Try placing the board right against the side of your phone, or attach its antenna."
-                 : "No antenna? Try placing the board right against the side of your phone.")
+                 ? "Move your relay closer to the phone."
+                 : "If your relay is off, wake it and scan again.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, Space.s)
         }
         if !board.connected && !board.pairingLost {
@@ -284,7 +281,7 @@ struct SeePage: View {
                            : lanChoice
                            ? "Screen Mirroring goes to the board over your Wi-Fi network."
                            : "Screen Mirroring goes to the board over its own Wi-Fi.")
-            if CaptureBackend.onDeviceAvailable {
+            if CaptureBackend.onDeviceAvailable && board.relay == nil {
                 VStack(alignment: .trailing, spacing: Space.xs) {  // the tag sits over the right segment, Screen Recording
                 RecommendedTag()
                 Picker("Screen Source", selection: Binding(get: { app.captureBackend }, set: { app.setCaptureBackend($0) })) {
@@ -297,7 +294,7 @@ struct SeePage: View {
                 }
             }
             if app.onDeviceCapture {
-                Label("This iPhone records its own screen while a task, a demonstration or a calibration runs: iOS asks each time and shows that it is recording. The board only moves the pointer; no Wi-Fi or Screen Mirroring is needed.",
+                Label("When a task starts, choose Uni Manina and tap Start Broadcast. To stop, use the red recording indicator. Screenshots go to your selected model.",
                       systemImage: "record.circle")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if DeviceCaps.hasCellular {
@@ -619,5 +616,20 @@ struct ModelFieldsPanel: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .chatGPTSignInHost()
+    }
+}
+
+struct RelayDetails: View {
+    @ObservedObject var board: BoardLink
+    let relay: UnibrowsLink
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(relay.keyboard ? "Pointer and keyboard" : "Pointer only", systemImage: "cursorarrow")
+            Text(verbatim: relay.firmware).font(.caption).foregroundStyle(.secondary)
+            if !relay.keyboard && AbsolutePointerCommand.isNRF52Firmware(relay.firmware) {
+                Text("For typing and Spotlight, switch to the keyboard profile. The relay will reconnect as AgentRelay2KB.").font(.footnote)
+                Button("Enable Keyboard") { board.enableRelayKeyboard() }.buttonStyle(.borderedProminent)
+            }
+        }
     }
 }

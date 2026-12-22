@@ -61,7 +61,7 @@ struct BoardStatus: Codable, Equatable {
     var bluetoothOnly: Bool { isWirelessHID && hidm == nil }
     /// The pointer is the absolute mouse (`abs` 1): a USB+BLE board set to it, or a --abs USB build; never a
     /// Bluetooth-only board, whatever its status says.
-    var absolutePointer: Bool { abs == 1 && !bluetoothOnly }
+    var absolutePointer: Bool { abs == 1 && (board == "unibrows" || !bluetoothOnly) }
     /// Settings › Board › Pointer: only a USB+BLE board (hidm) that reports its pointer (ptr) can switch it.
     var pointerSwitchable: Bool { ptr != nil && hidm != nil }
     /// The Pointer picker shows in USB mode only: over Bluetooth the absolute mouse is off until issue #203 (it could leave the screen stuck),

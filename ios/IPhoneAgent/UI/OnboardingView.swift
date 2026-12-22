@@ -34,7 +34,7 @@ struct OnboardingView: View {
         _accepted = State(initialValue: settings.acceptedDisclaimer)
         _onWiFi = State(initialValue: app.hotspotSSID != nil)
         _lanChoice = State(initialValue: app.lanMode || !DeviceCaps.hasCellular)
-        _askBoard = State(initialValue: start == .welcome && BoardQuestion.shouldAsk(onboarded: settings.onboarded))
+        _askBoard = State(initialValue: false)
     }
 
     var body: some View {
@@ -53,7 +53,7 @@ struct OnboardingView: View {
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9), value: page)
         .onValueChange(of: page, initial: true) { _, now in Analytics.capture("setup_page", ["page": "\(now)"]) }
         .onValueChange(of: pageDone) { _, done in
-            guard done, page != .welcome, page != .brain else { return }
+            guard !(page == .connect && board.relay != nil), done, page != .welcome, page != .brain else { return }
             let from = page
             Task {
                 try? await Task.sleep(nanoseconds: 900_000_000)

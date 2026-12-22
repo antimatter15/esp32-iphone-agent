@@ -1,3 +1,5 @@
+Based on [ESP32 iPhone Agent](https://github.com/onehumanbeing/esp32-iphone-agent) by Henry Yuan. See [Unibrows setup](ios/UNIBROWS.md).
+
 <h1 align="center">ESP32 iPhone Agent</h1>
 
 <div align="center">
