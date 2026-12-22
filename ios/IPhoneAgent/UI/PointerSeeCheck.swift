@@ -14,9 +14,12 @@ struct PointerSeeCheck: View {
     @State private var assistiveTouch = UIAccessibility.isAssistiveTouchRunning
     @State var answer: Bool?  // internal: tests draw each answer
     @State private var circling = false
+    @State private var retry = 0
     @State private var look = CGPoint.zero
     @State private var cardFrame = CGRect.zero
     @State private var failed: String?
+    @Environment(\.scenePhase) private var scene
+    private var unibrows: Bool { board.hardware == .unibrows }
 
     /// Calibrated: where the card is, in 20 pt steps, so the circle follows it when the card moves (a scroll, or the
     /// push from Settings › Board: the frame read at appear was ~90 pt low while the navigation bar settled, 13 Pro
@@ -25,25 +28,30 @@ struct PointerSeeCheck: View {
         pointer.calibrated ? "\(Int(cardFrame.midX / 20)) \(Int(cardFrame.midY / 20))" : "-"
     }
     private var wireless: Bool { board.status?.isWirelessHID == true }
-    private var ready: Bool { board.connected && !calibrator.busy }  // not on isAssistiveTouchRunning: false with it on (iOS 27)
+    private var ready: Bool { board.connected && !calibrator.busy && (!unibrows || scene == .active) }  // not on isAssistiveTouchRunning: false with it on (iOS 27)
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Text("Can you see the pointer?").font(.headline)
+            if !unibrows { Text("Can you see the pointer?").font(.headline) }
             stage
-            if answer == false {
+            if unibrows && (answer == false || failed != nil) {
+                Text(failed == nil ? "Check that AssistiveTouch is on and the relay is connected to this iPhone, then try again." : "Pointer movement stopped. Check the relay connection and try again.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else if answer == false {
                 notSeen(TouchCheck.diagnosis(assistiveTouch: true, status: board.status))
                 RelativePointerOffer(calibrator: calibrator)
             } else if answer == true {
                 Label("Great, the board's pointer reaches this iPhone.", systemImage: "checkmark.circle.fill")
                     .font(.subheadline).foregroundStyle(Palette.ok)
+            } else if unibrows {
+                Text("Do you see a gray dot moving in a circle?").font(.headline)
             } else {
                 Text(pointer.calibrated
                      ? "I'm circling the pointer around me. Do you see a round gray dot moving?"
                      : "I'm moving the pointer in small circles. Do you see a round gray dot moving anywhere on the screen?")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            if let failed { Text(verbatim: failed).font(.footnote).foregroundStyle(.secondary) }
+            if !unibrows, let failed { Text(verbatim: failed).font(.footnote).foregroundStyle(.secondary) }
             buttons
         }
         .frame(maxWidth: .infinity, alignment: .leading)  // no card of its own (Henry 2026-11-30): the page is the card
@@ -53,8 +61,9 @@ struct PointerSeeCheck: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             assistiveTouch = UIAccessibility.isAssistiveTouchRunning  // back from Settings
         }
-        .task(id: "\(ready) \(answer.map(String.init) ?? "-") \(placeKey)") {
+        .task(id: "\(ready) \(answer.map(String.init) ?? "-") \(placeKey) \(retry)") {
             guard ready, answer == nil else { return }
+            failed = nil
             await circle()
         }
     }
@@ -66,7 +75,7 @@ struct PointerSeeCheck: View {
             PokeableFace(mood: answer == true ? .success : answer == false ? .failure : .idle, look: look)
                 .frame(width: 84, height: 94)
         }
-        .frame(height: 200)
+        .frame(height: unibrows ? 174 : 200)
         .background(GeometryReader { g in
             Color.clear.onAppear { cardFrame = g.frame(in: .global) }
                 .onValueChange(of: g.frame(in: .global)) { _, f in cardFrame = f }
@@ -77,12 +86,12 @@ struct PointerSeeCheck: View {
     /// One row, each with its icon (Henry 2026-11-30: Check Again and Pair Again on two lines, no icons).
     private var buttons: some View {
         HStack(spacing: Space.s) {
-            if answer == nil {
+            if answer == nil && !(unibrows && failed != nil) {
                 Button { reply(true) } label: { Label("Yes, I see it", systemImage: "eye") }.buttonStyle(.borderedProminent)
                 Button { reply(false) } label: { Label("No dot", systemImage: "eye.slash") }.buttonStyle(.bordered)
                     .disabled(!board.connected)
             } else {
-                Button { answer = nil; failed = nil } label: { Label("Check Again", systemImage: "arrow.clockwise") }
+                Button { answer = nil; failed = nil; retry += 1 } label: { Label("Check Again", systemImage: "arrow.clockwise") }
                     .buttonStyle(.bordered)
                 if answer == false && wireless {
                     Button { app.setupPage = .act } label: { Label("Pair Again", systemImage: "link") }
@@ -90,7 +99,7 @@ struct PointerSeeCheck: View {
                 }
             }
         }
-        .controlSize(.small).buttonBorderShape(.capsule)
+        .controlSize(unibrows ? .regular : .small).buttonBorderShape(.capsule)
         .disabled(answer == nil && !board.connected)
     }
 
@@ -144,7 +153,7 @@ struct PointerSeeCheck: View {
             }
         } catch is CancellationError {
         } catch {
-            failed = error.localizedDescription
+            if !Task.isCancelled { failed = error.localizedDescription }
         }
     }
 }

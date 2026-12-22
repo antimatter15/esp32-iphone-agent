@@ -21,7 +21,7 @@ struct WelcomePage: View {
         ("Meet Uni Manina", "You choose the task. Manina uses a small device to tap and type on your iPhone."),
         ("Choose your hardware", ""),
         ("What the AI sees", "With your permission, your AI provider receives your task and a screenshot at each step."),
-        ("Set up Manina", "Connect your board, then set up screen sharing, the pointer and your AI model.")
+        ("Set up Manina", "Connect your device, check the pointer and choose the AI model that will guide your tasks.")
     ]
     private var last: Int { Self.frames.count - 1 }
     private var handoff: Bool { page == last }
@@ -255,7 +255,7 @@ struct HardwarePicker: View {
             .padding(4)
             .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 27))
             Text(hardware == .unibrows
-                 ? "A wireless relay with a stop button. Share your screen using ReplayKit."
+                 ? "A Bluetooth relay with a stop button. You can add typing after you connect."
                  : "A USB-powered board that connects over Bluetooth and uses Screen Mirroring.")
                 .font(.body)
                 .foregroundStyle(.secondary)

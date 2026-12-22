@@ -12,7 +12,6 @@ enum Disclaimer {
 struct ConnectPage: View {
     @ObservedObject var app: AppModel
     @State private var choosing = false
-    private var unibrows: Bool { board.hardware == .unibrows }
     @ObservedObject var board: BoardLink
     @Binding var toBluetooth: Bool  // switched to Bluetooth on this page: BluetoothSteps instead of the offer
     @State private var stuck = false
@@ -22,10 +21,8 @@ struct ConnectPage: View {
     var body: some View {
         VStack(spacing: Space.xl) {
             PageHeader(mood: board.connected ? .success : board.scanning ? .listening : .sleeping,
-                       title: unibrows ? "Connect Unibrows" : "Connect ESP32 Agent",
-                       message: unibrows
-                       ? "Wake your relay and turn on AssistiveTouch. Choose AgentRelay2 for the pointer or AgentRelay2KB for typing. Tap Pair if asked."
-                       : wireless
+                       title: "Connect ESP32 Agent",
+                       message: wireless
                        ? "Power your board from a USB charger and keep it nearby. Tap Pair when iOS asks."
                        : "Plug your board into the USB-C port. Tap Pair when iOS finds it over Bluetooth.")
             if !MockMode.on {
@@ -33,7 +30,7 @@ struct ConnectPage: View {
                     .disabled(!app.canChangeHardware)
                     .sheet(isPresented: $choosing) { HardwareSheet(app: app) }
             }
-            if !unibrows && !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
+            if !board.connected && !wireless { MiniPhoneDemo(kind: .plugIn) }
             Panel {
                 switch board.state {
                 case .unauthorized:
@@ -47,19 +44,14 @@ struct ConnectPage: View {
                     boards
                 }
             }
-            if unibrows {
-                RelayMaintenance(app: app, board: board, update: board.relayUpdater)
-            }
-            if let relay = board.relay {
-                RelayDetails(board: board, relay: relay)
-            } else if toBluetooth {
+            if toBluetooth {
                 Panel { BluetoothSteps(board: board) }
             } else if board.connected {
                 LightningAdvice(board: board, toBluetooth: $toBluetooth)
             }
 
-            if !unibrows && !board.connected { FirmwareLinks() }
-            if !board.connected && !MockMode.on && !board.updatingRelay { DemoOffer() }
+            if !board.connected { FirmwareLinks() }
+            if !board.connected && !MockMode.on { DemoOffer() }
         }
         .onAppear { board.scan(); autoPair() }
         .onValueChange(of: board.hardware) { toBluetooth = false }
@@ -77,36 +69,30 @@ struct ConnectPage: View {
 
     /// Only one board nearby, after the scan listened `BoardPick.settle` s: pair it without asking. Never one of several.
     private func autoPair() {
-        guard !choosing, !board.choosingRelay, !board.relayUpdater.awaitingVerification, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
+        guard board.hardware == .esp32, !choosing, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
               let f = BoardPick.sole(board.found, scanAge: now() - board.scanStarted) else { return }
         board.pair(f.id)
     }
 
     /// Not connected → Found → Pairing → Connected. A paired board reconnects by itself when it is plugged in.
     @ViewBuilder private var boards: some View {
-        if board.updatingRelay {
-            CheckRow(title: "Updating Unibrows…", done: false, active: true, waiting: true)
-        } else if board.legacyRelay {
-            Text("Update this relay to enable pointer control.")
-        } else if board.connected {
+        if board.connected {
             CheckRow(title: "Connected to \(board.name.isEmpty ? "the board" : board.name)", done: true)
         } else if board.connecting {
-            CheckRow(title: unibrows ? "Connecting to \(board.name)…" : "Connecting to the board…", done: false, active: true, waiting: true)
+            CheckRow(title: "Connecting to the board…", done: false, active: true, waiting: true)
         } else if board.linking {
             CheckRow(title: "Pairing… tap Pair when iOS asks", done: false, active: true, waiting: true)
-        } else if !unibrows, !board.relayUpdater.awaitingVerification, board.pairedID == nil, board.found.count == 1, let f = board.found.first {
+        } else if board.pairedID == nil, board.found.count == 1, let f = board.found.first {
             CheckRow(title: "Found \(f.name)", done: false, active: true, waiting: true)
         } else if !board.found.isEmpty {
-            if unibrows {
-                Text("Available profiles").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            } else if board.found.count > 1 {
+            if board.found.count > 1 {
                 Text("Several boards are nearby. Pick yours by the name on its label; the nearest is first.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(BoardPick.ordered(board.found)) { f in
                 Button { board.pair(f.id) } label: {
                     HStack {
-                        Text(unibrows ? "Connect \(f.name)" : "Pair \(f.name)").lineLimit(1)
+                        Text("Pair \(f.name)").lineLimit(1)
                         Spacer()
                         SignalBars(rssi: f.rssi)
                         Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -115,17 +101,16 @@ struct ConnectPage: View {
                 }
             }
         } else {
-            CheckRow(title: unibrows && !board.scanning ? "No relay connected" : "Searching for the board over Bluetooth…",
+            CheckRow(title: "Searching for the board over Bluetooth…",
                      done: false, active: true, waiting: board.scanning)
         }
         if board.pairingLost {
             // Short: a long warning pushed the button off small screens.
-            Text(unibrows ? "Pairing failed. Wake your relay and try pairing again."
-                 : "Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
+            Text("Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
                 .font(.footnote).foregroundStyle(Palette.warning).lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.top, Space.s)
-        } else if !board.updatingRelay && !board.legacyRelay && ((!unibrows && !board.connected) || (board.signalStrength ?? 0) < -80) {
-            Text(unibrows ? "Move your relay closer to the phone." : "Keep the board powered and close to your phone.")
+        } else if !board.connected || (board.signalStrength ?? 0) < -80 {
+            Text("Keep the board powered and close to your phone.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, Space.s)
         }
         if !board.connected && !board.pairingLost {
@@ -133,7 +118,7 @@ struct ConnectPage: View {
                 Text(verbatim: board.lastError).font(.footnote).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true).padding(.top, Space.s)
             }
         }
-        if !unibrows { BoardRepairHint(board: board, stuck: stuck).padding(.top, Space.s) }
+        BoardRepairHint(board: board, stuck: stuck).padding(.top, Space.s)
     }
 }
 
@@ -318,11 +303,7 @@ struct SeePage: View {
                 .accessibilityIdentifier("setup-capture-backend")
                 }
             }
-            if board.hardware == .unibrows {
-                Label("When a task starts, choose Uni Manina and tap Start Broadcast. To stop, use the red recording indicator. Screenshots go to your selected model.",
-                      systemImage: "record.circle")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else if app.onDeviceCapture {
+            if app.onDeviceCapture {
                 Label("Allow screen recording when iOS asks at the start of a task.", systemImage: "record.circle")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if DeviceCaps.hasCellular {
@@ -649,7 +630,7 @@ struct ModelFieldsPanel: View {
 
 struct RelayDetails: View {
     @ObservedObject var board: BoardLink
-    let relay: UnibrowsLink
+    @ObservedObject var relay: UnibrowsLink
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(relay.keyboard ? "Pointer and keyboard" : "Pointer only", systemImage: "cursorarrow")
@@ -657,6 +638,7 @@ struct RelayDetails: View {
             if !relay.keyboard && AbsolutePointerCommand.isNRF52Firmware(relay.firmware) {
                 Text("For typing and Spotlight, switch to the keyboard profile. The relay will reconnect as AgentRelay2KB.").font(.footnote)
                 Button("Enable Keyboard") { board.enableRelayKeyboard() }.buttonStyle(.borderedProminent)
+                    .disabled(relay.configuring || board.switchPending)
             }
         }
     }

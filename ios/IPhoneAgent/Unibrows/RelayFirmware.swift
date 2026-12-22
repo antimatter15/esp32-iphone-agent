@@ -122,6 +122,7 @@ struct RelayMaintenance: View {
     @ObservedObject var app: AppModel
     @ObservedObject var board: BoardLink
     @ObservedObject var update: RelayUpdater
+    var inSetup = false
     @State private var confirm = false
 
     var body: some View {
@@ -133,13 +134,19 @@ struct RelayMaintenance: View {
                 ProgressView(value: Double(update.percent), total: 100) {
                     Text("Updating firmware · \(update.percent)%")
                 }
-                Text("Keep Manina open and the relay nearby. Leave the relay powered on.").font(.footnote)
+                if !inSetup { Text("Keep Manina open and the relay nearby. Leave the relay powered on.").font(.footnote) }
                 Button("Cancel Update", role: .cancel) { update.cancel() }.buttonStyle(.bordered)
             } else if let revision = board.relayVersion {
                 if let target = RelayFirmware.bundled, RelayFirmware.canUpdate(revision, to: target) {
-                    Text("Firmware \(revision) → \(target)").font(.footnote)
-                    Text("If the keyboard opens on startup, choose Do nothing under Device → On power up in the original Unibrows app. Then close it and restart the relay.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    if inSetup {
+                        Label(board.legacyRelay ? "Update required" : "Firmware update available", systemImage: "arrow.down.circle").font(.headline)
+                        Text("Start in pointer mode and leave AssistiveTouch on after shutdown.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        Text("Firmware \(revision) → \(target)").font(.footnote)
+                        Text("If the keyboard opens on startup, choose Do nothing under Device → On power up in the original Unibrows app. Then close it and restart the relay.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button("Update Firmware") { confirm = true }
                         .buttonStyle(.borderedProminent)
                         .disabled(!app.canChangeHardware || (!board.connected && !board.legacyRelay))
@@ -151,7 +158,7 @@ struct RelayMaintenance: View {
                             Text("Close Unibrows and keep the relay nearby and powered on. It will restart in pointer mode with automatic shortcuts off. Your saved shortcut name stays on the relay. You may need to pair again.")
                         }
                 }
-                if (RelayFirmware.build(revision) ?? 0) >= 110, let relay = board.relay {
+                if !inSetup, (RelayFirmware.build(revision) ?? 0) >= 110, let relay = board.relay {
                     ShortcutEditor(relay: relay)
                         .id(ObjectIdentifier(relay))
                         .disabled(!app.canChangeHardware && !relay.configuring)

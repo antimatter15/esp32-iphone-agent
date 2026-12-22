@@ -178,6 +178,7 @@
 		5CF8999CA93EE105C7BF0684 /* AgentFileEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F43707D3466B8FBCB8FFAC0D /* AgentFileEntry.swift */; };
 		5D657D39BD5F6808ED60EDEA /* DemoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5962900FEB08728899160DD1 /* DemoRecorder.swift */; };
 		5EC81FBCFE439052A8F26EA2 /* Pointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5CC3BCF7F90AF60B075DD96 /* Pointer.swift */; };
+		5F37BC20442EA827EA4474A9 /* RelaySetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8696A4DAAB788313A8F8B31B /* RelaySetup.swift */; };
 		5F8CA6E78530D892020AAB62 /* call-captions.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = FC74F9FAA112C364D28497C3 /* call-captions.mp4 */; };
 		5F9A810151C97F39A1EE7891 /* notes_hello_5.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0FA8ED76246D521F2216C1F6 /* notes_hello_5.jpg */; };
 		5FF8B2902D53068FD90072FB /* KeyboardHandoffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E322C6A4D40557506D0D25E /* KeyboardHandoffTests.swift */; };
@@ -774,6 +775,7 @@
 		85EEA83346AB1D90FC2D30CA /* HarnessCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessCommands.swift; sourceTree = "<group>"; };
 		86452ED01E883A6E57BB13E4 /* AgentActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentActivityWidget.swift; sourceTree = "<group>"; };
 		865DE727413F2EB893D8CC27 /* SKILL.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = SKILL.md; sourceTree = "<group>"; };
+		8696A4DAAB788313A8F8B31B /* RelaySetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaySetup.swift; sourceTree = "<group>"; };
 		87AE5159FF1E2C627E4ECC7A /* Breaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Breaker.swift; sourceTree = "<group>"; };
 		887F356B40657A4D37A0B3BC /* WidgetCompat16.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCompat16.swift; sourceTree = "<group>"; };
 		8882FA92EE9BD53B4B1D1060 /* BoardLogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardLogTests.swift; sourceTree = "<group>"; };
@@ -1627,6 +1629,7 @@
 				D5E12DA77F62915CB024F107 /* RelayCapture.swift */,
 				D16886009057454DF7B2DBD4 /* RelayCommandCompletion.swift */,
 				B249AE051C87FE1A154DA3CE /* RelayFirmware.swift */,
+				8696A4DAAB788313A8F8B31B /* RelaySetup.swift */,
 				B973F8ADBB00CD2A9D87FEDA /* RelayShortcut.swift */,
 				B1F6AA5E7B6620F25DAD5043 /* RelayTyping.swift */,
 				74369E7EF7FE7761BCAAE6F2 /* UnibrowsLink.swift */,
@@ -2329,6 +2332,7 @@
 				D0E9917D0AD917FB267E9976 /* RelayCapture.swift in Sources */,
 				BFFDE8C34A27BF532C10026C /* RelayCommandCompletion.swift in Sources */,
 				751216A85E711CF064D898E5 /* RelayFirmware.swift in Sources */,
+				5F37BC20442EA827EA4474A9 /* RelaySetup.swift in Sources */,
 				3644C2FC4E287F9F1219AC70 /* RelayShortcut.swift in Sources */,
 				8F9D912905896B17745C98EF /* RelayTyping.swift in Sources */,
 				36D2259CCB4A483D8D1307B4 /* RemoteLog.swift in Sources */,

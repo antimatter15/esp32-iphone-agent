@@ -12,6 +12,7 @@ struct OnboardingView: View {
     @ObservedObject var pointer: Pointer
     let start: SetupPage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var page = SetupPage.welcome
     @State private var forward = true
     @State private var accepted = false
@@ -48,11 +49,11 @@ struct OnboardingView: View {
                 setup
             }
         }
-        .background(Palette.grouped.ignoresSafeArea())
+        .background((unibrows && scheme == .light ? Color(red: 0.967, green: 0.963, blue: 0.95) : Palette.grouped).ignoresSafeArea())
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9), value: page)
         .onValueChange(of: page, initial: true) { _, now in Analytics.capture("setup_page", ["page": "\(now)"]) }
         .onValueChange(of: pageDone) { _, done in
-            guard !(page == .connect && board.relay != nil), done, page != .welcome, page != .brain else { return }
+            guard !unibrows, done, page != .welcome, page != .brain else { return }
             let from = page
             Task {
                 try? await Task.sleep(nanoseconds: 900_000_000)
@@ -76,23 +77,45 @@ struct OnboardingView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }  // always pinned, whatever the page's height
+        .safeAreaInset(edge: .bottom, spacing: 0) { if showPrimary { bottomBar } }
     }
 
     // MARK: - chrome
 
-    private var steps: [SetupPage] {
-        SetupPage.allCases.filter { $0 != .welcome }  // See also holds the Screen Recording choice (SeePage)
+    private var unibrows: Bool { board.hardware == .unibrows }
+    private var steps: [SetupPage] { Self.sequence(for: board.hardware) }
+
+    static func sequence(for hardware: Hardware) -> [SetupPage] {
+        hardware == .unibrows ? [.connect, .act, .see, .brain] : [.connect, .see, .act, .brain]
+    }
+
+    private var stepIndex: Int { steps.firstIndex(of: page) ?? 0 }
+    private var showPrimary: Bool {
+        if !unibrows { return true }
+        if page == .connect { return board.connected && !board.switchPending }
+        if page == .act { return board.connected && calibrator.pointerReady }
+        return true
+    }
+
+    private func goBack() {
+        guard stepIndex > 0 else { return }
+        forward = false
+        page = steps[stepIndex - 1]
     }
 
     private var single: Bool { settings.onboarded }  // opened from a Home chip: just this page
 
     private var topBar: some View {
         HStack {
+            if unibrows && stepIndex > 0 && (!single || start == .connect) {
+                Button(action: goBack) {
+                    Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+                }.accessibilityLabel("Back").padding(.leading, -Space.m)
+            }
             if !single {
                 HStack(spacing: 6) {
                     ForEach(steps) { p in
-                        Capsule().fill(p.rawValue <= page.rawValue ? Palette.ink : Color(uiColor: .tertiarySystemFill))
+                        Capsule().fill((steps.firstIndex(of: p) ?? 0) <= stepIndex ? Palette.ink : Color(uiColor: .tertiarySystemFill))
                             .frame(width: p == page ? 22 : 8, height: 8)
                     }
                 }
@@ -100,7 +123,9 @@ struct OnboardingView: View {
                 .accessibilityLabel(Text("Step \((steps.firstIndex(of: page) ?? 0) + 1) of \(steps.count)"))
             }
             Spacer()
-            Button(single ? "Done" : "Later") { later() }.fontWeight(single ? .semibold : .regular)
+            Button(single ? "Done" : "Later") { later() }
+                .fontWeight(single ? .semibold : .regular)
+                .disabled(board.updatingRelay || board.switchPending)
         }
         .frame(minHeight: 44)
         .padding(.horizontal, Space.xl)
@@ -114,15 +139,21 @@ struct OnboardingView: View {
                     Text(primaryTitle)
                 }
             }
-            .buttonStyle(BigButton(tint: Palette.ink, ink: Palette.background))
+            .buttonStyle(BigButton(tint: unibrows ? Color(uiColor: .label) : Palette.ink, ink: Palette.background))
             .disabled(!primaryEnabled)
+            .modifier(RelayEditingGuard(relay: page == .connect ? board.relay : nil))
         }
     }
 
     private func advance() {
         forward = true
+        if single && unibrows && page == .connect && board.connected {
+            forward = true
+            page = .act
+            return
+        }
         if single || page == .brain { return finish() }
-        if let next = steps.first(where: { $0.rawValue > page.rawValue }) {
+        if let next = page == .welcome ? steps.first : steps.dropFirst(stepIndex + 1).first {
             // The launch status check may still be pending. Only default a blank setup.
             if next == .brain, !MockMode.on, FirstConsent.freeLineDefault(settings),
                settings.provider == .others, settings.baseURL.isEmpty, settings.currentModel == nil,
@@ -136,6 +167,11 @@ struct OnboardingView: View {
 
     private func later() {
         if single || page == .brain { return finish() }
+        if unibrows && page == .connect && !board.connected {
+            forward = true
+            page = .see
+            return
+        }
         advance()
     }
 
@@ -158,7 +194,7 @@ struct OnboardingView: View {
         case .connect:  // a Lightning iPhone stays to read the Bluetooth advice or steps; Continue moves on
             return board.connected && !toBluetooth
                 && DeviceCaps.bluetoothAdvice(lightning: DeviceCaps.hasLightning, status: board.status) == .none
-        case .see: return streaming || app.onDeviceCapture
+        case .see: return unibrows || streaming || app.onDeviceCapture
         case .act: return calibrator.pointerReady && !calibrator.busy && !board.needsWirelessPointer
         case .brain: return app.modelOK == true
         }
@@ -168,7 +204,7 @@ struct OnboardingView: View {
     private var waiting: Bool {
         switch page {
         case .connect: return !board.connected && !board.canRescanRelay && (board.scanning || board.connecting || board.linking)
-        case .see: return !streaming && !app.onDeviceCapture && (onHotspot || app.join.busy || app.lanJoin.busy)
+        case .see: return !unibrows && !streaming && !app.onDeviceCapture && (onHotspot || app.join.busy || app.lanJoin.busy)
         case .act: return calibrator.busy
         case .brain: return testing
         default: return false
@@ -189,10 +225,11 @@ struct OnboardingView: View {
     private var primaryTitle: LocalizedStringKey {
         switch page {
         case .welcome: return accepted ? "Get Started" : "Accept and Get Started"
+        case .connect where unibrows && board.connected: return "Check the Pointer"
         case .connect where board.updatingRelay || board.legacyRelay: return "Firmware Update"
         case .connect: return board.connected ? "Continue" : waiting ? "Looking for the board…" : "Scan Again"
         case .see:
-            if streaming || app.onDeviceCapture { return "Continue" }
+            if unibrows || streaming || app.onDeviceCapture { return "Continue" }
             if onHotspot { return "Waiting for mirroring…" }
             if lanChoice || app.lanJoin.busy { return app.lanJoin.buttonTitle }  // or switching back to the hotspot
             switch app.join {
@@ -201,6 +238,7 @@ struct OnboardingView: View {
             case .failed: return "Try Again"
             default: return "Join the Board's Wi-Fi"
             }
+        case .act where unibrows: return single ? "Done" : "Continue"
         case .act:
             if board.needsWirelessPointer {
                 return board.connected ? "Pair the Bluetooth pointer" : "Waiting for the mouse…"
@@ -219,8 +257,9 @@ struct OnboardingView: View {
     var primaryEnabled: Bool {
         switch page {
         case .welcome: return hardware == board.hardware || app.canChangeHardware
+        case .connect where unibrows: return board.connected && !board.switchPending && !board.updatingRelay
         case .connect: return !board.updatingRelay && !board.legacyRelay && (board.connected || (board.state == .poweredOn && !waiting))
-        case .see: return streaming || app.onDeviceCapture || (!onHotspot && (lanChoice ? !app.lanJoin.busy && !lanSSID.isEmpty : !app.join.busy && !app.lanJoin.busy))
+        case .see: return unibrows || streaming || app.onDeviceCapture || (!onHotspot && (lanChoice ? !app.lanJoin.busy && !lanSSID.isEmpty : !app.join.busy && !app.lanJoin.busy))
         case .act: return calibrator.pointerReady ? pageDone : !app.pointer.absolute && !calibrator.busy && actReady
         case .brain: return !testing && (app.modelOK == true || app.modelReady)
         }
@@ -231,7 +270,7 @@ struct OnboardingView: View {
         case .connect where !board.connected:
             if board.hardware == .unibrows { board.rescanRelay() }
             else { board.retryDiscovery() }
-        case .see where !streaming && !app.onDeviceCapture:
+        case .see where !unibrows && !streaming && !app.onDeviceCapture:
             if lanChoice {
                 app.startLanJoin(ssid: lanSSID, pass: lanPass, remember: lanRemember)
             } else if app.lanMode {
@@ -265,11 +304,31 @@ struct OnboardingView: View {
     @ViewBuilder private var pageContent: some View {
         switch page {
         case .welcome: EmptyView() // The interactive tour owns its own chrome.
+        case .connect where unibrows: RelayConnectPage(app: app, board: board, update: board.relayUpdater)
+        case .act where unibrows:
+            RelayPointerPage(app: app, board: board, calibrator: calibrator, pointer: pointer) {
+                forward = false
+                page = .connect
+            }
+        case .see where unibrows: RelaySharingPage()
         case .connect: ConnectPage(app: app, board: board, toBluetooth: $toBluetooth)
         case .see: SeePage(app: app, board: board, onWiFi: $onWiFi, lanChoice: $lanChoice,
                            lanSSID: $lanSSID, lanPass: $lanPass, lanRemember: $lanRemember)
         case .act: ActPage(app: app, board: board, calibrator: calibrator, pointer: pointer)
         case .brain: BrainPage(app: app, settings: settings, needsTrialTest: needsTrialTest)
+        }
+    }
+}
+
+/// Configuration progress is published by the link, independently of BoardLink.
+private struct RelayEditingGuard: ViewModifier {
+    let relay: UnibrowsLink?
+    @State private var editing = false
+    func body(content: Content) -> some View {
+        if let relay {
+            content.disabled(editing).onReceive(relay.$configuring) { editing = $0 }
+        } else {
+            content
         }
     }
 }

@@ -133,6 +133,28 @@ import CoreBluetooth
         XCTAssertFalse(RelayReconnect.shouldResume(failed, saved: nil, choosing: true))
     }
 
+    func testRelaySetupChecksPointerBeforeSharing() {
+        XCTAssertEqual(OnboardingView.sequence(for: .unibrows), [.connect, .act, .see, .brain])
+        XCTAssertEqual(OnboardingView.sequence(for: .esp32), [.connect, .see, .act, .brain])
+    }
+
+    func testSetupShowsBluetoothRecoveryBeforeStaleResults() {
+        XCTAssertEqual(RelaySetupPhase.discovery(state: .unauthorized, scanning: true, count: 1), .permission)
+        XCTAssertEqual(RelaySetupPhase.discovery(state: .poweredOff, scanning: true, count: 1), .bluetoothOff)
+        XCTAssertEqual(RelaySetupPhase.discovery(state: .unsupported, scanning: false, count: 0), .unavailable)
+        XCTAssertEqual(RelaySetupPhase.discovery(state: .resetting, scanning: false, count: 0), .starting)
+    }
+
+    func testSetupShowsRelaysImmediatelyAndKeepsThemAfterScan() {
+        XCTAssertEqual(RelaySetupPhase.discovery(state: .poweredOn, scanning: true, count: 0), .searching)
+        XCTAssertEqual(RelaySetupPhase.discovery(state: .poweredOn, scanning: false, count: 0), .missing)
+        for count in 1...2 {
+            for scanning in [false, true] {
+                XCTAssertEqual(RelaySetupPhase.discovery(state: .poweredOn, scanning: scanning, count: count), .nearby)
+            }
+        }
+    }
+
     func testHardwareMigration() async {
         XCTAssertEqual(Hardware.restored(saved: nil, paired: false, name: "ESP32 Agent"), .unibrows)
         XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "AgentRelay2KB"), .unibrows)

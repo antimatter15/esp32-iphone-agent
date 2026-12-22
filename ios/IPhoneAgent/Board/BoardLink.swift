@@ -113,7 +113,7 @@ enum RelayReconnect: Equatable {
     }
     private var relayMode: Bool?
     private var relaySequence: UInt32?
-    private var switchPending = false
+    @Published private(set) var switchPending = false
     private var restoredRelay = false
     private(set) var choosingRelay = false
     var canRescanRelay: Bool {
@@ -324,7 +324,8 @@ enum RelayReconnect: Equatable {
 
     func stopScan() {
         scanDeadline?.cancel()
-        central?.stopScan()
+        // Bluetooth turning off ends the scan. Only stop an active radio scan.
+        if let central, central.state == .poweredOn, central.isScanning { central.stopScan() }
         scanning = false
     }
 
@@ -364,7 +365,7 @@ enum RelayReconnect: Equatable {
         connectionDeadline?.cancel()
         let previous = peripheral
         peripheral = nil
-        if let previous { central?.cancelPeripheralConnection(previous) }
+        if let previous, central?.state == .poweredOn { central?.cancelPeripheralConnection(previous) }
         pairedID = nil
         if hardware == .unibrows {
             found = []
