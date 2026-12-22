@@ -5,9 +5,9 @@ import CoreBluetooth
 @MainActor final class UnibrowsTests: XCTestCase {
     func testBundledNordicFirmware() async throws {
         let revision = try XCTUnwrap(RelayFirmware.bundled)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(RelayFirmware.build(revision)), 111)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(RelayFirmware.build(revision)), 112)
         XCTAssertNoThrow(try RelayFirmware.openPackage())
-        for old in ["1.0.99-2026-10-01", "1.1.109-2026-12-16", "1.1.110-2026-12-21"] {
+        for old in ["1.0.99-2026-10-01", "1.1.109-2026-12-16", "1.1.110-2026-12-21", "1.1.111-2026-12-21"] {
             XCTAssertTrue(RelayFirmware.canUpdate(old, to: revision))
         }
         for other in [revision, "1.1.999-2027-01-01", "ESP32S3 1.5.2 no-sleep", "1.0.", "", "0.2.0"] {

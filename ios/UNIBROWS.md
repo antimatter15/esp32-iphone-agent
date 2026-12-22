@@ -10,7 +10,7 @@ New installs start with Unibrows. For an ESP32 Agent, select that board and foll
 
 ## First run with Unibrows
 
-1. Stop any active task in the original Unibrows app. Both apps can observe the same BLE connection. Use one controller at a time.
+1. Stop any active task in the original Unibrows app. On older firmware, choose **Do nothing** under **Device → On power up** in Unibrows and close it before waking the relay. This prevents a background connection from switching to the keyboard and opening Spotlight before Manina can connect.
 2. Wake the Unibrows nRF52 relay running 1.1 firmware. Turn on Bluetooth and AssistiveTouch on the phone. In Uni Manina allow Bluetooth access and follow setup.
 3. Pick AgentRelay2KB for pointer and keyboard access. If AgentRelay2 is connected, use **Enable Keyboard** during setup or in Settings → Board. Accept the second iOS pairing prompt if it appears. The two profiles have different Bluetooth addresses. If the profile changes outside the app, use Forget in This App and scan again.
 4. Check that the pointer moves on this phone. Configure your own supported vision model in Settings → Model. The upstream store's trial service and your original Unibrows credentials are not included.
@@ -19,9 +19,9 @@ New installs start with Unibrows. For an ESP32 Agent, select that board and foll
 
 ## Relay firmware and launch shortcut
 
-Connect an nRF52 Unibrows relay. In setup or **Settings → Board**, tap **Update Firmware** if a newer version is offered. The app includes a signed Nordic application package, currently 1.1.111. It does not change the bootloader. Keep the relay powered, the original Unibrows app closed and Uni Manina open. After transfer, choose **AgentRelay2** to verify the version and enable the keyboard profile again if needed. Earlier 1.0 identities may require new Bluetooth pairings. An interrupted update may require reconnecting after the bootloader times out.
+Connect an nRF52 Unibrows relay. In setup or **Settings → Board**, tap **Update Firmware** if a newer version is offered. The app includes a signed Nordic application package, currently 1.1.112. It does not change the bootloader. Keep the relay powered, the original Unibrows app closed and Uni Manina open. After transfer, choose **AgentRelay2** to verify the version and enable the keyboard profile again if needed. Earlier 1.0 identities may require new Bluetooth pairings. An interrupted update may require reconnecting after the bootloader times out.
 
-Manina disables **Automatic AssistiveTouch shortcuts** by default. Turn AssistiveTouch on once in iPhone Settings → Accessibility → Touch. When a relay with firmware 1.1.111 or later connects, Manina reads its setting before enabling input. It only writes if automation is still enabled, then verifies the result. Older firmware needs **Update Firmware** for this behavior.
+The Manina firmware starts in pointer mode with **Automatic AssistiveTouch shortcuts** off from the first boot, even when the original app connects first. The update preserves your shortcut name. If you previously opted into automation on 1.1.111, enable it again after the update. Turn AssistiveTouch on once in iPhone Settings → Accessibility → Touch. When a relay with firmware 1.1.111 or later connects, Manina reads its setting before enabling input. It only writes if automation is still enabled, then verifies the result. Older firmware needs **Update Firmware** for this behavior.
 
 With automatic shortcuts off, the relay skips startup and shutdown typing and the middle clicks used for Fast Stop. The physical stop button still ends a session. This setting lives on the relay, so it also affects the original Unibrows app. It does not change the iPhone’s AssistiveTouch setting.
 
