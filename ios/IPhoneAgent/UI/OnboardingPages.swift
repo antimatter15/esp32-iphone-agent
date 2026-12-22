@@ -24,7 +24,7 @@ struct ConnectPage: View {
             PageHeader(mood: board.connected ? .success : board.scanning ? .listening : .sleeping,
                        title: unibrows ? "Connect Unibrows" : "Connect ESP32 Agent",
                        message: unibrows
-                       ? "Wake your relay and turn on AssistiveTouch. Choose AgentRelay2KB for typing. Tap Pair if iOS asks."
+                       ? "Wake your relay and turn on AssistiveTouch. Choose AgentRelay2 for the pointer or AgentRelay2KB for typing. Tap Pair if asked."
                        : wireless
                        ? "Power your board from a USB charger and keep it nearby. Tap Pair when iOS asks."
                        : "Plug your board into the USB-C port. Tap Pair when iOS finds it over Bluetooth.")
@@ -77,7 +77,7 @@ struct ConnectPage: View {
 
     /// Only one board nearby, after the scan listened `BoardPick.settle` s: pair it without asking. Never one of several.
     private func autoPair() {
-        guard !choosing, !board.relayUpdater.awaitingVerification, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
+        guard !choosing, !board.choosingRelay, !board.relayUpdater.awaitingVerification, board.pairedID == nil, !board.connected, !board.connecting, !board.linking,
               let f = BoardPick.sole(board.found, scanAge: now() - board.scanStarted) else { return }
         board.pair(f.id)
     }
@@ -91,20 +91,22 @@ struct ConnectPage: View {
         } else if board.connected {
             CheckRow(title: "Connected to \(board.name.isEmpty ? "the board" : board.name)", done: true)
         } else if board.connecting {
-            CheckRow(title: "Connecting to the board…", done: false, active: true, waiting: true)
+            CheckRow(title: unibrows ? "Connecting to \(board.name)…" : "Connecting to the board…", done: false, active: true, waiting: true)
         } else if board.linking {
             CheckRow(title: "Pairing… tap Pair when iOS asks", done: false, active: true, waiting: true)
-        } else if !board.relayUpdater.awaitingVerification, board.pairedID == nil, board.found.count == 1, let f = board.found.first {
+        } else if !unibrows, !board.relayUpdater.awaitingVerification, board.pairedID == nil, board.found.count == 1, let f = board.found.first {
             CheckRow(title: "Found \(f.name)", done: false, active: true, waiting: true)
         } else if !board.found.isEmpty {
-            if board.found.count > 1 {
+            if unibrows {
+                Text("Available profiles").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            } else if board.found.count > 1 {
                 Text("Several boards are nearby. Pick yours by the name on its label; the nearest is first.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(BoardPick.ordered(board.found)) { f in
                 Button { board.pair(f.id) } label: {
                     HStack {
-                        Text("Pair \(f.name)").lineLimit(1)
+                        Text(unibrows ? "Connect \(f.name)" : "Pair \(f.name)").lineLimit(1)
                         Spacer()
                         SignalBars(rssi: f.rssi)
                         Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -113,7 +115,8 @@ struct ConnectPage: View {
                 }
             }
         } else {
-            CheckRow(title: "Searching for the board over Bluetooth…", done: false, active: true, waiting: board.scanning)
+            CheckRow(title: unibrows && !board.scanning ? "No relay connected" : "Searching for the board over Bluetooth…",
+                     done: false, active: true, waiting: board.scanning)
         }
         if board.pairingLost {
             // Short: a long warning pushed the button off small screens.
@@ -121,15 +124,13 @@ struct ConnectPage: View {
                  : "Pairing failed. Replug the board, then forget \(BoardName.current) in Settings › Bluetooth.")
                 .font(.footnote).foregroundStyle(Palette.warning).lineLimit(2).minimumScaleFactor(0.85)
                 .padding(.top, Space.s)
-        } else if !board.updatingRelay && !board.legacyRelay && (!board.connected || (board.signalStrength ?? 0) < -80) {
-            Text(!unibrows ? "Keep the board powered and close to your phone." : (board.signalStrength ?? 0) < -80
-                 ? "Move your relay closer to the phone."
-                 : "If your relay is off, wake it and scan again.")
+        } else if !board.updatingRelay && !board.legacyRelay && ((!unibrows && !board.connected) || (board.signalStrength ?? 0) < -80) {
+            Text(unibrows ? "Move your relay closer to the phone." : "Keep the board powered and close to your phone.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.top, Space.s)
         }
         if !board.connected && !board.pairingLost {
             if !board.lastError.isEmpty {
-                Text(verbatim: board.lastError).font(.footnote).foregroundStyle(Palette.warning).lineLimit(2)
+                Text(verbatim: board.lastError).font(.footnote).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true).padding(.top, Space.s)
             }
         }
         if !unibrows { BoardRepairHint(board: board, stuck: stuck).padding(.top, Space.s) }

@@ -24,6 +24,25 @@ enum Hardware: String, CaseIterable, Identifiable {
     }
 }
 
+/// A keyboard and its pointer have distinct identities. A UUID in the iOS cache
+/// tells us which profile was last used, not which one is awake.
+enum RelayReconnect: Equatable {
+    case scan, connect, awaitConnection, discover
+
+    static func next(live: CBPeripheralState?, restored: Bool) -> Self {
+        guard let live, live != .disconnecting else { return .scan }
+        if restored && live == .disconnected { return .scan }
+        if restored && live == .connected { return .discover }
+        if restored && live == .connecting { return .awaitConnection }
+        // A system HID connection still needs a connection from this central.
+        return .connect
+    }
+
+    static func shouldResume(_ id: UUID, saved: UUID?, choosing: Bool) -> Bool {
+        !choosing && id == saved
+    }
+}
+
 /// CoreBluetooth central for the board: scan, connect (bonding happens on the first `net` read), command
 /// writes, status / reply / video notifies. Reconnects on its own; restores state when iOS relaunches the app.
 @MainActor final class BoardLink: NSObject, ObservableObject, BoardTransport {
@@ -95,6 +114,12 @@ enum Hardware: String, CaseIterable, Identifiable {
     private var relayMode: Bool?
     private var relaySequence: UInt32?
     private var switchPending = false
+    private var restoredRelay = false
+    private(set) var choosingRelay = false
+    var canRescanRelay: Bool {
+        hardware == .unibrows && !updatingRelay && !legacyRelay && !connected &&
+            state == .poweredOn && (connecting || linking || !scanning || !found.isEmpty)
+    }
 
     func enableRelayKeyboard() {
         guard let relay, !relay.configuring, !relay.keyboard, !relay.firmware.hasPrefix("ESP"), !switchPending else { return }
@@ -266,10 +291,16 @@ enum Hardware: String, CaseIterable, Identifiable {
         UserDefaults.standard.set(selection.rawValue, forKey: Hardware.key)
     }
 
-    func scan() {
+    func scan(choosing: Bool = false) {
         guard !updatingRelay, !legacyRelay, state == .poweredOn, !mock, !connected, !connecting, !linking else { return }
+        if scanning { stopScan() }
         found = []
-        lastError = ""
+        if hardware == .unibrows {
+            candidates.removeAll()
+            signalStrength = nil
+            choosingRelay = choosing
+        }
+        if !choosing { lastError = "" }
         scanning = true
         scanStarted = now()
         central.scanForPeripherals(withServices: hardware.scanServices, options: nil)
@@ -278,13 +309,16 @@ enum Hardware: String, CaseIterable, Identifiable {
         scanDeadline = Task { [weak self] in
             guard (try? await Task.sleep(nanoseconds: 12_000_000_000)) != nil, let self, self.scanning else { return }
             self.stopScan()
-            if self.found.isEmpty {
-                self.lastError = String(localized: "No board found. Check its power, keep it nearby, and scan again.")
+            if self.found.isEmpty && self.lastError.isEmpty {
+                self.lastError = self.hardware == .unibrows
+                    ? "No relay found. Wake your relay and tap Scan Again."
+                    : String(localized: "No board found. Check its power, keep it nearby, and scan again.")
             }
         }
         // A board already connected by another app may no longer advertise.
         for p in central.retrieveConnectedPeripherals(withServices: [hardware.service]) {
-            discovered(p, name: p.name ?? hardware.title, rssi: 0)
+            guard scanning else { break }
+            if p.state != .disconnecting { discovered(p, name: p.name ?? hardware.title, rssi: 0) }
         }
     }
 
@@ -299,6 +333,12 @@ enum Hardware: String, CaseIterable, Identifiable {
         guard !updatingRelay else { return }
         if id != pairedID { status = nil; lastStatus = nil; wirelessBoardID = nil }
         if mock { return mockPair(id) }
+        retryTask?.cancel()
+        if hardware == .unibrows {
+            guard !connecting, !linking, !connected, candidates[id] != nil else { return }
+            pairingLost = false
+            choosingRelay = false
+        }
         stopScan()
         pairedID = id
         lastError = ""
@@ -326,6 +366,12 @@ enum Hardware: String, CaseIterable, Identifiable {
         peripheral = nil
         if let previous { central?.cancelPeripheralConnection(previous) }
         pairedID = nil
+        if hardware == .unibrows {
+            found = []
+            candidates.removeAll()
+            choosingRelay = false
+            restoredRelay = false
+        }
         status = nil
         lastStatus = nil
         wirelessBoardID = nil
@@ -340,6 +386,25 @@ enum Hardware: String, CaseIterable, Identifiable {
         scan()
     }
 
+    /// Cancel a pending profile without deleting either the iOS bond or the
+    /// saved choice. Only a successful connection replaces the saved UUID.
+    func rescanRelay() {
+        guard canRescanRelay else { return }
+        lastError = ""
+        pairingLost = false
+        recoverRelay()
+    }
+
+    private func recoverRelay() {
+        retryTask?.cancel()
+        let previous = peripheral
+        peripheral = nil
+        restoredRelay = false
+        setDisconnected()
+        if let previous { central.cancelPeripheralConnection(previous) }
+        scan(choosing: true)
+    }
+
     private func discovered(_ p: CBPeripheral, name: String, rssi: Int) {
         candidates[p.identifier] = p
         if rssi < 0, p.identifier == pairedID { signalStrength = rssi }  // another board's signal is not ours
@@ -347,8 +412,9 @@ enum Hardware: String, CaseIterable, Identifiable {
         if let i = found.firstIndex(where: { $0.id == item.id }) { found[i] = item } else { found.append(item) }
         log("BLE found \(name), RSSI \(rssi)")
         // Developer launch flag (devicectl ... -pair-first): pair the first board found, no taps needed.
-        if pairedID == nil && ProcessInfo.processInfo.arguments.contains("-pair-first") { return pair(p.identifier) }
-        if p.identifier == pairedID && !connected && !linking && !connecting {
+        if !choosingRelay && pairedID == nil && ProcessInfo.processInfo.arguments.contains("-pair-first") { return pair(p.identifier) }
+        if RelayReconnect.shouldResume(p.identifier, saved: pairedID, choosing: choosingRelay),
+           !connected && !linking && !connecting {
             stopScan()
             peripheral = p
             reconnect()
@@ -380,6 +446,11 @@ enum Hardware: String, CaseIterable, Identifiable {
         if encryptFailures >= 2 { pairingLost = true }
         lastError = pairingLost ? Self.forgetBoard : message
         log("BLE setup failed: \(message)")
+        if hardware == .unibrows && retry {
+            // A timeout should offer live profiles instead of cycling a cached ID.
+            recoverRelay()
+            return
+        }
         let previous = peripheral
         peripheral = nil
         setDisconnected()
@@ -396,8 +467,21 @@ enum Hardware: String, CaseIterable, Identifiable {
 
     private func reconnect() {
         guard !updatingRelay, !legacyRelay, state == .poweredOn, !mock, !connected, !connecting, !linking, let id = pairedID else { return }
-        if peripheral?.identifier != id {
-            peripheral = central.retrievePeripherals(withIdentifiers: [id]).first
+        let action: RelayReconnect
+        if hardware == .unibrows {
+            let live = peripheral?.identifier == id ? peripheral?.state : nil
+            action = RelayReconnect.next(live: live, restored: restoredRelay)
+            restoredRelay = false
+            if action == .scan {
+                peripheral = nil
+                if !scanning { scan(choosing: choosingRelay) }
+                return
+            }
+        } else {
+            if peripheral?.identifier != id {
+                peripheral = central.retrievePeripherals(withIdentifiers: [id]).first
+            }
+            action = peripheral?.state == .connected ? .discover : .connect
         }
         guard let peripheral else {  // iOS does not know it (yet): find it by scanning, then connect
             lastError = "board not found; scanning"
@@ -408,17 +492,35 @@ enum Hardware: String, CaseIterable, Identifiable {
         name = advertised[peripheral.identifier] ?? peripheral.name ?? name
         BoardName.seen(name)
         connecting = true
+        lastError = ""
         log("BLE connecting to \(name)")
+        if action == .discover {
+            beginDiscovery(peripheral)
+        } else {
+            armDeadline(seconds: hardware == .unibrows ? 7 : 30)
+            if action == .connect { central.connect(peripheral, options: nil) }
+        }
+    }
+
+    private func armDeadline(seconds: Int) {
         connectionDeadline?.cancel()
         connectionDeadline = Task { [weak self] in
-            guard (try? await Task.sleep(nanoseconds: 30_000_000_000)) != nil, let self, !self.connected else { return }
-            self.failConnection(String(localized: "Connection timed out. Keep the board nearby and try again."))
+            guard (try? await Task.sleep(for: .seconds(seconds))) != nil, let self, !connected else { return }
+            if hardware == .unibrows {
+                let stage = connecting ? "Connection" : "Pairing"
+                failConnection("\(stage) with \(name) timed out. Wake the relay and select its active profile.")
+            } else {
+                failConnection(String(localized: "Connection timed out. Keep the board nearby and try again."))
+            }
         }
-        if peripheral.state == .connected {
-            connecting = false
-            linking = true
-            peripheral.discoverServices(hardware.discoveryServices)
-        } else { central.connect(peripheral, options: nil) }
+    }
+
+    private func beginDiscovery(_ p: CBPeripheral) {
+        connecting = false
+        linking = true
+        armDeadline(seconds: 30)
+        log("board connected, discovering")
+        p.discoverServices(hardware.discoveryServices)
     }
 
     // MARK: - net
@@ -582,7 +684,14 @@ extension BoardLink: CBCentralManagerDelegate {
             log("BLE state \(central.state.rawValue)")
             if central.state == .poweredOn {
                 if pairedID == nil && ProcessInfo.processInfo.arguments.contains("-pair-first") { scan() } else { reconnect() }
-            } else { stopScan(); setDisconnected() }
+            } else {
+                stopScan()
+                if hardware == .unibrows && central.state != .unknown {
+                    peripheral = nil
+                    restoredRelay = false
+                }
+                setDisconnected()
+            }
         }
     }
 
@@ -590,6 +699,7 @@ extension BoardLink: CBCentralManagerDelegate {
         MainActor.assumeIsolated {
             if let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first(where: { $0.identifier == pairedID }) {
                 peripheral = restored
+                restoredRelay = hardware == .unibrows
                 restored.delegate = self
                 log("restored board link after relaunch")
             }
@@ -602,7 +712,7 @@ extension BoardLink: CBCentralManagerDelegate {
             let local = advertisementData[CBAdvertisementDataLocalNameKey] as? String
             let name = local ?? advertised[p.identifier] ?? p.name ?? hardware.title
             let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-            guard scanning, hardware.accepts(name: name, services: services) else { return }
+            guard scanning, p.state != .disconnecting, hardware.accepts(name: name, services: services) else { return }
             if let local { advertised[p.identifier] = local }
             BoardName.seen(name)
             discovered(p, name: name, rssi: rssi.intValue)
@@ -612,12 +722,10 @@ extension BoardLink: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         MainActor.assumeIsolated {
             guard p === peripheral else { return }
-            connecting = false
+            guard !linking, !connected else { return }
             name = advertised[p.identifier] ?? p.name ?? name
             BoardName.seen(name)
-            linking = true
-            log("board connected, discovering")
-            p.discoverServices(hardware.discoveryServices)
+            beginDiscovery(p)
         }
     }
 
@@ -640,7 +748,14 @@ extension BoardLink: CBCentralManagerDelegate {
                                   e?.domain ?? "no error", e?.code ?? 0, e?.localizedDescription ?? "-",
                                   lastNotify > 0 ? now() - lastNotify : -1, readySince > 0 ? now() - readySince : -1))
             // Dropped while pairing (before the encrypted read): the board refused this phone, outside its window.
-            if linking && (error as? CBError)?.code == .peripheralDisconnected { pairingLost = true }
+            if hardware == .unibrows {
+                if (connecting || linking) && !switchPending {
+                    failConnection(error.map { describe($0) } ?? "Relay disconnected during setup. Choose the active profile.")
+                    return
+                }
+                // The next wake may use a different Bluetooth address.
+                peripheral = nil
+            } else if linking && (error as? CBError)?.code == .peripheralDisconnected { pairingLost = true }
             setDisconnected()
             if switchPending {
                 switchPending = false

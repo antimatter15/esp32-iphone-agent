@@ -167,7 +167,7 @@ struct OnboardingView: View {
     /// Waiting on something the app detects by itself.
     private var waiting: Bool {
         switch page {
-        case .connect: return !board.connected && (board.scanning || board.connecting || board.linking)
+        case .connect: return !board.connected && !board.canRescanRelay && (board.scanning || board.connecting || board.linking)
         case .see: return !streaming && !app.onDeviceCapture && (onHotspot || app.join.busy || app.lanJoin.busy)
         case .act: return calibrator.busy
         case .brain: return testing
@@ -229,7 +229,8 @@ struct OnboardingView: View {
     private func primary() {
         switch page {
         case .connect where !board.connected:
-            board.retryDiscovery()
+            if board.hardware == .unibrows { board.rescanRelay() }
+            else { board.retryDiscovery() }
         case .see where !streaming && !app.onDeviceCapture:
             if lanChoice {
                 app.startLanJoin(ssid: lanSSID, pass: lanPass, remember: lanRemember)

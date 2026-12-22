@@ -493,7 +493,7 @@ struct BoardSettingsView: View {
                     AgentFace(mood: board.connected ? .idle : .sleeping).frame(width: 52, height: 58)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: board.name.isEmpty ? board.hardware.title : board.name).font(.headline)
-                        Text(board.updatingRelay ? "Updating firmware…" : board.legacyRelay ? "Firmware update required" : board.connected ? "Connected" : board.pairedID != nil ? "Connecting…" : "Not paired")
+                        Text(board.updatingRelay ? "Updating firmware…" : board.legacyRelay ? "Firmware update required" : board.connected ? "Connected" : board.connecting || board.linking ? "Connecting…" : board.scanning ? "Scanning…" : board.pairedID != nil ? "Disconnected" : "Not paired")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -526,19 +526,29 @@ struct BoardSettingsView: View {
             if bluetoothSteps { Section { BluetoothSteps(board: board) } }
             if !board.updatingRelay && !board.legacyRelay && (board.pairedID == nil || !board.connected) {
                 HeaderSection {
-                    ForEach(BoardPick.ordered(board.found.filter { $0.id != board.pairedID })) { f in
+                    if board.hardware == .unibrows && !board.lastError.isEmpty {
+                        Text(verbatim: board.lastError).font(.footnote).foregroundStyle(Palette.warning)
+                    }
+                    ForEach(BoardPick.ordered(board.found.filter { item in
+                        board.hardware == .unibrows ? !board.linking && !board.connecting : item.id != board.pairedID
+                    })) { f in
                         Button { Haptics.tick(); board.pair(f.id) } label: {
                             Labeled { Text(verbatim: "\(f.rssi) dBm") } label: { Text(verbatim: f.name) }
                         }
                         .tint(.primary)
                     }
-                    Button { board.scan() } label: {
-                        HStack {
-                            Text(board.scanning ? "Scanning…" : "Scan for Boards")
-                            if board.scanning { Spacer(); ProgressView() }
+                    if board.hardware == .unibrows {
+                        Button(board.scanning && board.found.isEmpty ? "Scanning…" : "Scan Again") { board.rescanRelay() }
+                            .disabled(!board.canRescanRelay)
+                    } else {
+                        Button { board.scan() } label: {
+                            HStack {
+                                Text(board.scanning ? "Scanning…" : "Scan for Boards")
+                                if board.scanning { Spacer(); ProgressView() }
+                            }
                         }
+                        .disabled(board.scanning)
                     }
-                    .disabled(board.scanning)
                     if board.hardware == .esp32 { BoardRepairHint(board: board, stuck: stuck) }
                 } header: {
                     Text("Nearby")

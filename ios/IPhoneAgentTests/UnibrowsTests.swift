@@ -109,6 +109,30 @@ import CoreBluetooth
         XCTAssertNil(ledger.enqueue(Data([16,0]), revision: 2, now: 1, estimatedFinish: 2, protocolVersion: 3))
     }
 
+    func testColdStartScansInsteadOfDialingCachedKeyboard() {
+        let keyboard = UUID(), pointer = UUID()
+        XCTAssertEqual(RelayReconnect.next(live: nil, restored: false), .scan)
+        XCTAssertEqual(RelayReconnect.next(live: .disconnected, restored: true), .scan)
+        XCTAssertEqual(RelayReconnect.next(live: .disconnecting, restored: false), .scan)
+        // Present the other identity for selection. A matching name isn't proof of identity.
+        XCTAssertFalse(RelayReconnect.shouldResume(pointer, saved: keyboard, choosing: false))
+        XCTAssertTrue(RelayReconnect.shouldResume(keyboard, saved: keyboard, choosing: false))
+        XCTAssertEqual(RelayReconnect.next(live: .disconnected, restored: false), .connect)
+    }
+
+    func testSystemHIDNeedsLocalConnectionButRestoredConnectionCanDiscover() {
+        XCTAssertEqual(RelayReconnect.next(live: .connected, restored: false), .connect)
+        XCTAssertEqual(RelayReconnect.next(live: .connected, restored: true), .discover)
+        XCTAssertEqual(RelayReconnect.next(live: .connecting, restored: true), .awaitConnection)
+    }
+
+    func testRecoveryLetsUserChooseEvenWhenFailedProfileReappearsFirst() {
+        let failed = UUID()
+        XCTAssertFalse(RelayReconnect.shouldResume(failed, saved: failed, choosing: true))
+        XCTAssertFalse(RelayReconnect.shouldResume(UUID(), saved: failed, choosing: true))
+        XCTAssertFalse(RelayReconnect.shouldResume(failed, saved: nil, choosing: true))
+    }
+
     func testHardwareMigration() async {
         XCTAssertEqual(Hardware.restored(saved: nil, paired: false, name: "ESP32 Agent"), .unibrows)
         XCTAssertEqual(Hardware.restored(saved: nil, paired: true, name: "AgentRelay2KB"), .unibrows)
