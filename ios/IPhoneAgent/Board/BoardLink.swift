@@ -54,6 +54,7 @@ enum Hardware: String, CaseIterable, Identifiable {
 
     let commands = CommandChannel()
     @Published private(set) var relay: UnibrowsLink?
+    private var preparingRelay: UnibrowsLink?
     var onRelayStop: () -> Void = {}
     var relayPermitted: () -> Bool = { false }
     let relayUpdater = RelayUpdater()
@@ -108,7 +109,7 @@ enum Hardware: String, CaseIterable, Identifiable {
     }
 
     private func readyRelay(_ p: CBPeripheral) {
-        guard linking, let revision = relayVersion, let last = relaySequence, let kb = relayMode,
+        guard linking, preparingRelay == nil, let revision = relayVersion, let last = relaySequence, let kb = relayMode,
               let cmd = chars[UnibrowsLink.command], let feedback = chars[UnibrowsLink.receipt] else { return }
         guard AbsolutePointerCommand.supportsFirmware(revision) else {
             failConnection("Update the relay firmware using Unibrows.", retry: false); return
@@ -116,6 +117,25 @@ enum Hardware: String, CaseIterable, Identifiable {
         let device = UnibrowsLink(peer: p, output: cmd, feedback: feedback, keyboard: kb, firmware: revision, name: name, last: last)
         device.lost = { [weak self] in self?.dropLink() }
         device.permits = { [weak self] in self?.relayPermitted() == true }
+        // Keep input and the editor unavailable until the encrypted readback completes.
+        preparingRelay = device
+        Task { [weak self] in
+            do {
+                try await device.preparePowerPreference()
+            } catch {
+                guard let self, preparingRelay === device else { return }
+                failConnection("Could not verify the relay’s AssistiveTouch setting. " + error.localizedDescription)
+                return
+            }
+            guard let self, preparingRelay === device, peripheral === p, linking else { return }
+            preparingRelay = nil
+            finishRelaySetup(device)
+        }
+    }
+
+    private func finishRelaySetup(_ device: UnibrowsLink) {
+        let p = device.peer
+        let revision = device.firmware
         relay = device
         connectionDeadline?.cancel()
         stopScan()
@@ -539,6 +559,8 @@ enum Hardware: String, CaseIterable, Identifiable {
         let was = connected
         connected = false
         linking = false
+        preparingRelay?.disconnect()
+        preparingRelay = nil
         relay?.disconnect()
         relay = nil; relayVersion = nil; relayMode = nil; relaySequence = nil
         chars = [:]
@@ -716,7 +738,7 @@ extension BoardLink: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
-            if p === peripheral, c.uuid == UnibrowsLink.command, let error { relay?.shortcutError(error) }
+            if p === peripheral, c.uuid == UnibrowsLink.command, let error { (preparingRelay ?? relay)?.shortcutError(error) }
         }
     }
 
@@ -747,15 +769,15 @@ extension BoardLink: CBPeripheralDelegate {
                     p.discoverCharacteristics([UnibrowsLink.command, UnibrowsLink.receipt, UnibrowsLink.probe], for: service)
                     return
                 } else if c.uuid == UnibrowsLink.receipt && value.first == 0xf4 {
-                    relay?.receiveShortcut(value)
+                    (preparingRelay ?? relay)?.receiveShortcut(value)
                     return
                 } else if c.uuid == UnibrowsLink.probe { relayMode = value.first == 1 }
-                else if value.count == 6 && value.starts(with:[0xf3,4]), let relay {
+                else if value.count == 6 && value.starts(with:[0xf3,4]), let relay = relay ?? preparingRelay {
                     p.writeValue(Data([0xf3,5]) + value.suffix(4),for:relay.output,type:.withResponse)
                     onRelayStop()
                     Task {
                         try? await Task.sleep(for: .milliseconds(400))
-                        if self.relay === relay { p.writeValue(Data([8]),for:relay.output,type:.withResponse) }
+                        if self.relay === relay || self.preparingRelay === relay { p.writeValue(Data([8]),for:relay.output,type:.withResponse) }
                     }
                     return
                 } else if let reply = RelayCommandCompletion.Reply(value), reply.protocolVersion == 3 {

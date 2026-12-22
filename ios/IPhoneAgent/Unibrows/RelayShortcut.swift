@@ -1,5 +1,22 @@
 import SwiftUI
 
+/// Both Bluetooth profiles use the same flash record but have different peripheral IDs.
+/// Remember the user's opt-in in Manina. Never enable automation on a new device implicitly.
+@MainActor enum RelayPowerPreference {
+    private static let key = "unibrows.allowAutomaticShortcuts"
+
+    static func remember(keepOn: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(!keepOn, forKey: key)
+    }
+
+    static func applyDefault(supported: Bool, defaults: UserDefaults = .standard,
+                             readKeepOn: () async throws -> Bool,
+                             disableShortcuts: () async throws -> Void) async throws {
+        guard supported, !defaults.bool(forKey: key) else { return }
+        if try await !readKeepOn() { try await disableShortcuts() }
+    }
+}
+
 enum RelayShortcut {
     static let original = "Toggle AssistiveTouch"
     static func packets(for name: String) throws -> [Data] {
@@ -58,12 +75,12 @@ struct ShortcutEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if relay.supportsKeepOn {
-                Toggle("Leave AssistiveTouch on", isOn: Binding(
-                    get: { relay.keepOn == true },
+                Toggle("Automatic AssistiveTouch shortcuts", isOn: Binding(
+                    get: { relay.keepOn == false },
                     set: { value in
                         Task {
                             do {
-                                try await relay.setKeepOn(value)
+                                try await relay.setKeepOn(!value)
                                 message = "Power setting saved and verified."
                             } catch { message = error.localizedDescription }
                         }
@@ -71,7 +88,9 @@ struct ShortcutEditor: View {
                     .font(.headline)
                     .disabled(relay.keepOn == nil || relay.configuring)
                     .accessibilityIdentifier("relay-keep-assistivetouch")
-                Text("Turn on AssistiveTouch once in iPhone Settings. The relay skips automatic shortcuts at startup and shutdown, including Fast Stop. You can still run your shortcut manually.")
+                Text(relay.keepOn == false
+                     ? "The relay can run startup and shutdown shortcuts, including Fast Stop. Turn this off to leave AssistiveTouch on."
+                     : "Off by default. Turn on AssistiveTouch once in iPhone Settings. The relay skips startup and shutdown shortcuts and Fast Stop. You can still run your shortcut manually.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Divider()
             }
@@ -111,7 +130,14 @@ struct ShortcutEditor: View {
             }
             if !message.isEmpty { Text(verbatim: message).font(.footnote) }
         }
-        .task { await read() }
+        .task {
+            if let cached = relay.shortcutName {
+                draft = cached
+                saved = cached
+            } else {
+                await read()
+            }
+        }
     }
 
     private func read() async {

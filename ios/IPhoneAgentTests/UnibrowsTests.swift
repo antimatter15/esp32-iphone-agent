@@ -47,6 +47,40 @@ import CoreBluetooth
         XCTAssertThrowsError(try reader.accept(Data()))
     }
 
+    func testManinaDisablesAutomaticShortcutsByDefault() async throws {
+        let suite = "relay-default-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var current = false
+        var reads = 0, writes = 0
+        func connect(supported: Bool = true) async throws {
+            try await RelayPowerPreference.applyDefault(supported: supported, defaults: defaults) {
+                reads += 1
+                return current
+            } disableShortcuts: {
+                writes += 1
+                current = true
+            }
+        }
+        try await connect(supported: false)
+        XCTAssertEqual(reads, 0)
+        XCTAssertEqual(writes, 0)
+        try await connect()
+        XCTAssertTrue(current)
+        try await connect()
+        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(writes, 1)
+        current = false
+        RelayPowerPreference.remember(keepOn: false, defaults: defaults)
+        try await connect()
+        XCTAssertFalse(current)
+        XCTAssertEqual(writes, 1)
+        RelayPowerPreference.remember(keepOn: true, defaults: defaults)
+        try await connect()
+        XCTAssertTrue(current)
+        XCTAssertEqual(writes, 2)
+    }
+
     func testLeaveAssistiveTouchOn() async throws {
         for enabled in [false, true] {
             XCTAssertEqual(RelayShortcut.policyPacket(keepOn: enabled), Data([0xf4,2,enabled ? 1 : 0]))

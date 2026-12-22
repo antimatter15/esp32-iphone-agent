@@ -35,11 +35,25 @@ import UIKit
 
     @Published private(set) var configuring = false
     @Published private(set) var keepOn: Bool?
+    private(set) var shortcutName: String?
     var supportsKeepOn: Bool { (RelayFirmware.build(firmware) ?? 0) >= 111 }
+
+    func preparePowerPreference() async throws {
+        try await RelayPowerPreference.applyDefault(supported: supportsKeepOn) {
+            _ = try await self.readShortcutName()
+            guard let current = self.keepOn else {
+                throw DeviceError(message: "The relay did not report its power setting.")
+            }
+            return current
+        } disableShortcuts: {
+            _ = try await self.exchangeShortcut(nil, policy: true)
+        }
+    }
 
     func setKeepOn(_ enabled: Bool) async throws {
         guard supportsKeepOn else { throw DeviceError(message: "Update the relay to change power behavior.") }
         _ = try await exchangeShortcut(nil, policy: enabled)
+        RelayPowerPreference.remember(keepOn: enabled)
     }
 
     private var shortcutReply: CheckedContinuation<Data, Error>?
@@ -95,6 +109,7 @@ import UIKit
                 }
             }
             if let result = try reader.accept(response) {
+                shortcutName = result
                 keepOn = reader.keepOn
                 guard policy == nil || policy == reader.keepOn else {
                     throw DeviceError(message: "The relay did not save the power setting. Try again.")
