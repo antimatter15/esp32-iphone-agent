@@ -22,6 +22,8 @@ interface Board {
     /** Puts [text] in through the clipboard and Ctrl+V. */
     suspend fun paste(text: String) = type(text)
     suspend fun back()
+    /** A named key ([HidCommands.key]: "enter"). */
+    suspend fun key(name: String) { throw IllegalStateException("the board has no $name key") }
     /** Presses Home; false when the board has no Home key (the app then starts the launcher itself). */
     suspend fun home(): Boolean
     /** Lets go of every button and key (task end, stop, failure). */
@@ -33,6 +35,11 @@ object Boards {
     @VisibleForTesting
     @Volatile
     var sim: Board? = null
+
+    /** Instrumentation tests only: a scripted model a run asks instead of the configured one. Null in the app. */
+    @VisibleForTesting
+    @Volatile
+    var simBrain: ai.manina.agent.run.Brain? = null
 }
 
 /** From writing the clipboard to Ctrl+V (was 150 ms). Delivery checks the field after a paste. */
@@ -74,6 +81,8 @@ class BleBoard(private val context: Context, private val link: BoardLink, privat
     }
 
     override suspend fun home() = link.firstOk(HidCommands.HOME)
+
+    override suspend fun key(name: String) { link.ok(HidCommands.key(name)) }
 
     override suspend fun type(text: String) {
         if (text.isEmpty()) return

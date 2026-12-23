@@ -234,6 +234,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshMiuiPopups() { miuiPopupsOff = !ai.manina.agent.run.Miui.backgroundStartAllowed(app) }
 
+    /** The one-time ask for that permission, shown once a board is paired (not in a run). */
+    var miuiAsked by mutableStateOf(app.store.flag(MIUI_ASKED))
+        private set
+
+    fun markMiuiAsked() { app.store.setFlag(MIUI_ASKED, true); miuiAsked = true }
+
     fun refreshPointerMode() {
         pointerMode = PointerModes.detect(app, boardName)
         mouseCal = app.mouseCalibration()
@@ -371,6 +377,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val DISCLOSURE = "disclosure_v1"
         private const val ONBOARDED = "onboarded_v1"
+        private const val MIUI_ASKED = "miui_popups_asked"
 
         /** What a finished run means for the person, in their language. */
         fun describe(context: Context, status: String, message: String, steps: Int, error: ApiError? = null): String = when (status) {
@@ -403,7 +410,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val key = RunLoop.WHY.entries.firstOrNull { it.value == msg }?.key
             val res = when (key) {
                 "home" -> R.string.why_home; "wait" -> R.string.why_wait; "unsure" -> R.string.why_unsure
-                "offscreen" -> R.string.why_offscreen; "lost" -> R.string.why_lost; "secure" -> R.string.why_secure; "blurred" -> R.string.why_blurred; else -> null
+                "offscreen" -> R.string.why_offscreen; "lost" -> R.string.why_lost; "secure" -> R.string.why_secure; "blurred" -> R.string.why_blurred
+                "pointer" -> R.string.why_pointer; "moving" -> R.string.why_moving; else -> null
             }
             if (res != null) return context.getString(res)
             if (msg == RunLoop.KEYBOARD_HINT) return context.getString(R.string.kb_hint_turn_on)
@@ -420,6 +428,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         fun describe(context: Context, e: ApiError): String = when (e.kind) {
             "signin" -> context.getString(R.string.err_signin)
             "topup" -> context.getString(R.string.err_topup)
+            "billing" -> context.getString(R.string.err_billing)
             "limit" -> context.getString(R.string.err_limit)
             "soon" -> context.getString(R.string.err_soon)
             "input" -> context.getString(when (e.code) {

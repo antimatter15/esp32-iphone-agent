@@ -33,11 +33,24 @@ fun MediaProjectionManager.wholeScreenIntent(): Intent =
     if (Build.VERSION.SDK_INT >= 34) createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
     else createScreenCaptureIntent()
 
-/** How long an all-black frame is read again before the screen counts as protected. */
-private const val BLACK_WAIT_MS = 3_000L
+/**
+ * How long an all-black frame is read again, the display asked to draw again each second, before the screen counts as
+ * protected (iOS ProtectedScreen.wait). 3 s read an app's black starting window as a hidden screen on our test phone.
+ */
+private const val BLACK_WAIT_MS = 8_000L
+
+/** How long a black frame may stay the newest before the display is asked to draw again (ScreenCapture.shot). */
+private const val BLACK_REDRAW_MS = 500L
 
 /** How long a blurred frame is read again: opening an app or a folder blurs the screen behind it for a moment. */
 private const val BLUR_WAIT_MS = 2_000L
+
+/**
+ * How long the display and the captured content may disagree on the size after a turn before the display's own size
+ * is taken. Each reports the turn separately (in either order); when the second report doesn't come, or doesn't
+ * match, the capture must not stay without frames.
+ */
+private const val CONTENT_LAG_MS = 600L
 
 class ScreenCapture(private val context: Context, private var projection: MediaProjection) {
     private val thread = HandlerThread("capture").apply { start() }
@@ -51,6 +64,8 @@ class ScreenCapture(private val context: Context, private var projection: MediaP
     private var lastAt = 0L
     private var firstAt = 0L
     private var epochStart = 0L
+    /** Since when the display and the reported content size disagree (0: they agree). */
+    private var mismatchAt = 0L
     private val listener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = Unit
         override fun onDisplayRemoved(id: Int) = Unit
@@ -127,10 +142,20 @@ class ScreenCapture(private val context: Context, private var projection: MediaP
     private fun configure(force: Boolean = false, redraw: Boolean = false) {
         if (closed || stopped || hidden) return
         val g = Geometry.read(context)
-        if (!force && g == geometry && g.matches(content)) return
+        val agrees = g.matches(content)
+        if (!force && g == geometry && (agrees || mismatchAt != 0L)) {
+            if (agrees) mismatchAt = 0L
+            return
+        }
         virtual?.surface = null
-        invalidate(newEpoch = !redraw || g != geometry || !g.matches(content))
-        if (!g.matches(content)) return
+        invalidate(newEpoch = !redraw || g != geometry || !agrees)
+        // A turn half reported (the display turned, the content size not yet, or the other way round): the reader is
+        // built for the display all the same, and the sizes are read again shortly, so frames keep coming either way.
+        if (agrees) mismatchAt = 0L
+        else {
+            if (mismatchAt == 0L) mismatchAt = SystemClock.elapsedRealtime()
+            handler.postDelayed({ synchronized(lock) { configure() } }, CONTENT_LAG_MS)
+        }
         geometry = g
         val r = ImageReader.newInstance(g.width, g.height, PixelFormat.RGBA_8888, 3)
         reader = r
@@ -196,7 +221,8 @@ class ScreenCapture(private val context: Context, private var projection: MediaP
     private fun snapshot(expected: Shot? = null): Frame? = synchronized(lock) {
         if (hidden) throw SecureScreen()
         val g = geometry ?: return null
-        if (stopped || !g.ready(content, Build.VERSION.SDK_INT) || g != Geometry.read(context)) return null
+        val lagged = mismatchAt != 0L && SystemClock.elapsedRealtime() - mismatchAt >= CONTENT_LAG_MS
+        if (stopped || !g.ready(content, Build.VERSION.SDK_INT, lagged) || g != Geometry.read(context)) return null
         if (!g.settled(SystemClock.elapsedRealtime(), epochStart, firstAt)) return null
         if (expected != null && (expected.generation != generation || expected.sequence != frames)) return null
         latest?.let { Frame(toBitmap(it), g.rotation, generation, frames) }
@@ -230,13 +256,14 @@ class ScreenCapture(private val context: Context, private var projection: MediaP
         visible(b)
         val now = Shot("", s.width, s.height, b.width, b.height, current.rotation,
             Shot.thumbnail(b), byteArrayOf(), current.epoch, current.number)
-        if (!Shot.similar(s.gray, now.gray) ||
-            (at != null && s.targetChanged(now, at.first, at.second, mouseScale))) throw StaleFrame()
+        val moved = if (at != null) s.tapMoved(now, at.first, at.second, mouseScale) else !Shot.similar(s.gray, now.gray)
+        if (moved) throw StaleFrame()
         checkCurrent(s)
     }
 
     suspend fun shot(after: Long = 0): Shot {
         var redrawn = false
+        var blackRedrawAt = 0L
         val start = SystemClock.elapsedRealtime()
         var missing = 0L
         var black = 0L
@@ -266,7 +293,22 @@ class ScreenCapture(private val context: Context, private var projection: MediaP
             val shot = Shot.make(f.bitmap, f.rotation, f.epoch, f.number)
             when {
                 Shot.masked(shot.gray) -> {
-                    if (SystemClock.elapsedRealtime() - start >= BLACK_WAIT_MS) throw SecureScreen()
+                    if (SystemClock.elapsedRealtime() - start >= BLACK_WAIT_MS) {
+                        android.util.Log.i("Manina", "capture: black for ${BLACK_WAIT_MS} ms, newest frame ${SystemClock.elapsedRealtime() - lastAt} ms old, redrawn $redrawn")
+                        throw SecureScreen()
+                    }
+                    // A black frame (the capture dialog closing) over a screen that then holds still (a Home screen):
+                    // no newer frame comes on its own, and the run read the old black one as a hidden screen. The
+                    // display is asked to draw again once (reproduced on our test phone).
+                    // Again each second while it stays black: one redraw spent before the black frame came (an aged
+                    // frame) left it the newest until the run asked the person.
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastAt >= BLACK_REDRAW_MS && now - blackRedrawAt >= 1_000) {
+                        synchronized(lock) { configure(force = true, redraw = true) }
+                        redrawn = true
+                        blackRedrawAt = now
+                        android.util.Log.i("Manina", "capture: black frame with no newer one, redrawn")
+                    }
                     delay(200)
                     black += 200
                 }

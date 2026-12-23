@@ -19,6 +19,7 @@ import ai.manina.agent.capture.Shot
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import androidx.core.net.toUri
 import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
@@ -36,12 +37,18 @@ interface Phone {
     suspend fun tap(s: Shot, x: Double, y: Double, what: String)
     suspend fun swipe(s: Shot, direction: String)
     suspend fun back()
+    /** A key the model asked for: only "enter" (submit a search or a form). */
+    suspend fun key(name: String) { throw CheckAction("Tap the on-screen button instead of a key.") }
     suspend fun home()
     suspend fun type(text: String)
     /** A tap in Android's keyboard list, shown over Manina's own see-through screen; only the board's phone has one. */
     suspend fun tapKeyboardList(s: Shot, x: Double, y: Double) { throw StaleFrame() }
     /** Opens the app with this name; false when no installed app matches. */
     suspend fun open(app: String): Boolean
+    /** Whether [app] came to the front, as Android's screen check reads it (waits briefly); null: no screen check. */
+    suspend fun shows(app: String): Boolean? = null
+    /** The launcher label of the installed app [app] names (what its icon reads), or null. */
+    fun label(app: String): String? = null
     /** Whether the run checks on screen that an open showed something (the board's phone; a guided person opens it). */
     val checksLaunch: Boolean get() = false
     /** Whether Manina's own screen is in front: nothing the model picked on it is meant for it. */
@@ -65,17 +72,65 @@ fun launcherApps(context: Context): Map<String, String> {
     return list.associate { it.activityInfo.packageName to it.loadLabel(pm).toString() }
 }
 
+/**
+ * The ways [pkg] is started from the launcher, best first: its launch intent, then each of its MAIN/LAUNCHER
+ * activities by name (for an app whose launch intent Android doesn't return, or whose start is refused). Empty: none.
+ */
+fun launchIntents(context: Context, pkg: String): List<Intent> {
+    val pm = context.packageManager
+    val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+    val entries = runCatching {
+        if (Build.VERSION.SDK_INT >= 33) pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0))
+        else @Suppress("DEPRECATION") pm.queryIntentActivities(query, 0)
+    }.getOrDefault(emptyList())
+    val byName = entries.map { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(pkg, it.activityInfo.name) }
+    return (listOfNotNull(pm.getLaunchIntentForPackage(pkg)) + byName).distinctBy { it.component }
+}
+
+/** The phone's default app per Android role ([ai.manina.agent.act.APP_ROLES]), among its launcher apps. */
+fun roleApps(context: Context, launcher: Map<String, String>): Map<String, String> {
+    val pm = context.packageManager
+    return ai.manina.agent.act.APP_ROLES.keys.mapNotNull { role ->
+        val query = Intent(Intent.ACTION_MAIN).addCategory(role)
+        val list = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0))
+            else @Suppress("DEPRECATION") pm.queryIntentActivities(query, 0)
+        }.getOrDefault(emptyList())
+        val found = list.map { it.activityInfo.packageName }.distinct().filter { it in launcher }
+        (found.singleOrNull() ?: defaultFor(context, role)?.takeIf { it in found })?.let { role to it }
+    }.toMap()
+}
+
+/**
+ * The app the phone opens by default for [role] when several have it: for the browser the one web links open in. On
+ * our test phone two browsers had the role, so "Browser" (or "Safari", the model's iPhone name) named no app and the
+ * run stopped on "open the app".
+ */
+private fun defaultFor(context: Context, role: String): String? {
+    val intent = if (role == Intent.CATEGORY_APP_BROWSER) Intent(Intent.ACTION_VIEW, "https://example.com".toUri())
+        .addCategory(Intent.CATEGORY_BROWSABLE) else Intent(Intent.ACTION_MAIN).addCategory(role)
+    val pm = context.packageManager
+    val info = runCatching {
+        if (Build.VERSION.SDK_INT >= 33) pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        else @Suppress("DEPRECATION") pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    }.getOrNull() ?: return null
+    return info.activityInfo?.packageName?.takeIf { it != "android" }
+}
+
 internal suspend fun goHome(
     foreground: Boolean,
     key: suspend () -> Boolean,
     changed: suspend () -> Boolean,
     allowed: () -> Boolean,
     launch: suspend () -> Unit,
+    /** Android says the Home screen is in front (screen check or usage access); false when it can't say. */
+    atHome: () -> Boolean = { false },
 ) {
     if (foreground) return launch()
     val sent = key()
     try {
-        if (sent && changed()) return
+        // Home pressed on the Home screen changes nothing: that is no failed key.
+        if (sent && (changed() || atHome())) return
         if (!allowed()) throw CheckAction("Open the Home screen.")
         launch()
     } catch (e: Exception) {
@@ -90,8 +145,17 @@ class BoardPhone(
     private val capture: ScreenCapture,
     private val current: () -> Board = { initial },
 ) : Phone {
-    private val apps: Map<String, String> by lazy { launcherApps(context) }
-    override fun appKey(app: String) = matchInstalled(app, apps) ?: app.lowercase()
+    private var apps: Map<String, String> = emptyMap()
+        get() { if (field.isEmpty()) field = launcherApps(context); return field }
+    private val roles: Map<String, String> by lazy { roleApps(context, apps) }
+    override fun appKey(app: String) = matchInstalled(app, apps, roles) ?: app.lowercase()
+    override fun label(app: String) = resolve(app)?.let { apps[it] }
+
+    /** The package [app] names; the launcher list read again once when it isn't there (an app installed since). */
+    private fun resolve(app: String): String? = matchInstalled(app, apps, roles) ?: run {
+        apps = launcherApps(context)
+        matchInstalled(app, apps, roles)
+    }
 
     private fun checked(): Board = current().also { (it as? BleBoard)?.checkInput?.invoke() }
 
@@ -122,11 +186,12 @@ class BoardPhone(
                              action: suspend (Board) -> Unit) {
         currentCoroutineContext().ensureActive()
         val board = checked()
+        val moving = MovingScreen.on()
         if (s != null) {
             val now = capture.shot()
-            if (!s.sameDisplay(now) || !Shot.similar(s.gray, now.gray) ||
-                (point != null && s.targetChanged(now, point.first, point.second)) || !own && selfInFront()
-            ) throw StaleFrame()
+            // a tap: the control under it (Shot.targetChanged), not the whole screen, which a game never holds still
+            val moved = if (point != null) s.tapMoved(now, point.first, point.second) else !Shot.similar(s.gray, now.gray)
+            if (!s.sameDisplay(now) || moved && !moving || !own && selfInFront()) throw StaleFrame()
         }
         var pressed = false
         try {
@@ -141,14 +206,15 @@ class BoardPhone(
                             val reference = if (command.startsWith("type ") || command == HidCommands.PASTE)
                                 verified ?: throw StaleFrame() else s
                             if (!s.sameDisplay(reference)) throw StaleFrame()
-                            capture.checkTarget(reference, point, (board as? BleBoard)?.mouseScale)
+                            if (moving) capture.checkVisible(reference)
+                            else capture.checkTarget(reference, point, (board as? BleBoard)?.mouseScale)
                         } else capture.checkVisible(s)
                     }
                     if (command == HidCommands.PRESS || command.startsWith("type ")) pressed = true
                 }
             }) { action(board) }
         } catch (e: Exception) {
-            if (pressed && e !is kotlinx.coroutines.CancellationException)
+            if (pressed && e !is kotlinx.coroutines.CancellationException && e !is CheckAction)
                 throw BoardError("Input was interrupted.", uncertain = true)
             throw e
         }
@@ -177,6 +243,8 @@ class BoardPhone(
 
     override suspend fun back() = send(verified ?: throw StaleFrame()) { it.back() }
 
+    override suspend fun key(name: String) = send(verified ?: throw StaleFrame()) { it.key(name) }
+
     override suspend fun home() {
         val prior = verified ?: throw StaleFrame()
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -196,12 +264,13 @@ class BoardPhone(
             },
             allowed = { Miui.backgroundStartAllowed(context) },
             launch = { startActivity(launcher) },
+            atHome = { homePackage()?.let { it == frontPackage() } == true },
         )
     }
 
     override suspend fun type(text: String) = send(verified ?: throw StaleFrame()) { it.type(text) }
 
-    override fun isInstalled(app: String) = matchInstalled(app, apps) != null
+    override fun isInstalled(app: String) = matchInstalled(app, apps, roles) != null
     override val checksLaunch: Boolean get() = true
     override fun selfInFront() = inFront()
     override fun appIn(text: String) = appInText(text, apps)
@@ -209,13 +278,41 @@ class BoardPhone(
     override suspend fun open(app: String): Boolean {
         checked()
         capture.checkCurrent(verified ?: throw StaleFrame())
-        val pkg = matchInstalled(app, apps) ?: return false
-        if (!inFront() && !Miui.backgroundStartAllowed(context)) return false
-        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        val pkg = resolve(app) ?: return false
+        // With the screen check on, the start is tried anyway (Android lets an app whose accessibility service is on
+        // start activities from the background) and [shows] says whether it came up.
+        if (!inFront() && !Miui.backgroundStartAllowed(context) && ai.manina.agent.probe.ScreenProbe.source == null) return false
         // CLEAR_TASK: the app opens on its first page, as plans assume, not where it was left (Settings came back
         // scrolled down, "我的设备" wasn't there and the run handed back; Redmi Note 11, Android 12).
-        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        return true
+        // A start Android refuses (no such activity, not exported) tries the app's next launcher entry.
+        for (intent in launchIntents(context, pkg)) {
+            try {
+                startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                return true
+            } catch (e: android.content.ActivityNotFoundException) {
+            } catch (e: SecurityException) {
+            }
+        }
+        return false
+    }
+
+    /** The app in front as Android reports it (screen check, else usage access), or null. */
+    private fun frontPackage(): String? = ai.manina.agent.probe.ScreenProbe.read { it.foreground() } ?: ForegroundApp.current(context)
+
+    private fun homePackage(): String? = context.packageManager.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+
+    override suspend fun shows(app: String): Boolean? {
+        // The screen check (GitHub build), else usage access where the person allowed it; neither: the pixel check.
+        val probe = ai.manina.agent.probe.ScreenProbe.source != null
+        if (!probe && !ForegroundApp.granted(context)) return null
+        val pkg = resolve(app) ?: return null
+        fun front() = if (probe) ai.manina.agent.probe.ScreenProbe.read { it.foreground() } else ForegroundApp.current(context)
+        repeat(SHOWS_TRIES) {
+            if (front() == pkg) { delay(SHOWS_SETTLE_MS); return true }
+            delay(SHOWS_POLL_MS)
+        }
+        return false
     }
 
     private fun inFront(): Boolean {
@@ -247,6 +344,13 @@ class BoardPhone(
     }
 
     override suspend fun reset() { runCatching { current().reset() } }
+
+    private companion object {
+        // An app comes to the front within ~1 s on our test phones; 3 s covers a slow cold start before the pixel check.
+        const val SHOWS_TRIES = 20
+        const val SHOWS_POLL_MS = 150L
+        const val SHOWS_SETTLE_MS = 600L // its first page draws after the window is in front
+    }
 }
 
 /**
@@ -260,6 +364,7 @@ class GuidePhone(
     private val awaitNext: suspend () -> Unit,
 ) : Phone {
     private val apps: Map<String, String> by lazy { launcherApps(context) }
+    private val roles: Map<String, String> by lazy { roleApps(context, apps) }
 
     private suspend fun ask(kind: String, detail: String = "") {
         show(Instruction(kind, detail))
@@ -276,10 +381,11 @@ class GuidePhone(
     override suspend fun tap(s: Shot, x: Double, y: Double, what: String) = ask("tap", what)
     override suspend fun swipe(s: Shot, direction: String) = ask("swipe", direction)
     override suspend fun back() = ask("back")
+    override suspend fun key(name: String) = ask("key", name)
     override suspend fun home() = ask("home")
     override suspend fun type(text: String) = ask("type", text)
     override suspend fun open(app: String): Boolean { ask("open", app); return true }
-    override fun isInstalled(app: String) = matchInstalled(app, apps) != null
+    override fun isInstalled(app: String) = matchInstalled(app, apps, roles) != null
     override fun appIn(text: String) = appInText(text, apps)
     override suspend fun reset() {}
 }

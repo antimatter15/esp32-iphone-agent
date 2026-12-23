@@ -9,13 +9,16 @@ import ai.manina.agent.capture.Shot
 import ai.manina.agent.capture.StaleFrame
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 
 internal class RequestGuard(val phone: Phone) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<RequestGuard>
 }
 
-internal class CheckAction(message: String) : Exception(message)
+/** A step not done. [person]: only the person may do it (a password or code, a system prompt, a setting to turn on);
+ * otherwise the model is told and picks another way (BackToModel). */
+internal class CheckAction(message: String, val person: Boolean = false) : Exception(message)
 
 /** A single writer for the actor, recorded steps and local OCR sequences. */
 internal class Delivery(
@@ -42,14 +45,16 @@ internal class Delivery(
 
     suspend fun words(s: Shot): List<ai.manina.agent.ocr.TextLine> {
         if (readFrame !== s) {
-            lines = ocr?.read(s).orEmpty()
+            // OCR failing is no reason to end the run (RunLoop.screenText reads the same way): no words on this frame.
+            // It ran unguarded before a tap and before each action's system-prompt check, and ended the run as an error.
+            lines = try { ocr?.read(s).orEmpty() } catch (e: CancellationException) { throw e } catch (e: SecureScreen) { throw e } catch (e: Exception) { emptyList() }
             readFrame = s
         }
         return lines
     }
 
     private suspend fun inspect(s: Shot) {
-        if ((device is GuidePhone || device.checksLaunch) && Safety.overlay(words(s))) throw CheckAction("Handle the system prompt before continuing.")
+        if ((device is GuidePhone || device.checksLaunch) && Safety.overlay(words(s))) throw CheckAction("Handle the system prompt before continuing.", person = true)
     }
 
     suspend fun fresh(s: Shot): Shot {
@@ -63,19 +68,35 @@ internal class Delivery(
     var lastRow = -1
         private set
 
+    private companion object { const val TURN_TRIES = 3 }
+
     fun finish() {
         pending?.let { rows += historyLine(it.action, null) }
         pending = null
     }
 
+    /**
+     * The first look after an action: the action can turn the screen (an app or game opening in landscape), and a
+     * look while the capture follows the turn is read again ([TURN_TRIES] in all), not taken as a doubt about the action.
+     */
+    private suspend fun look(p: Pending?): Shot {
+        repeat(TURN_TRIES - 1) {
+            try { return if (p == null || p.receipt == 0L) device.shot() else device.after(p.receipt) } catch (e: StaleFrame) { delay(300) }
+        }
+        return if (p == null || p.receipt == 0L) device.shot() else device.after(p.receipt)
+    }
+
     override suspend fun shot(): Shot {
         val p = pending
         try {
-            val now = if (p == null || p.receipt == 0L) device.shot() else device.after(p.receipt)
+            val now = look(p)
             inspect(now)
             if (p != null) {
-                if (!p.before.sameDisplay(now) || p.receipt > 0 && now.sequence <= p.receipt) throw StaleFrame()
-                val changed = Shot.changed(p.before.gray, now.gray)
+                // The display turned or resized after the action (an app or game opening in landscape): the action
+                // changed the screen. Any other new capture is no answer about the action.
+                val turned = p.before.rotation != now.rotation || p.before.frameW != now.frameW || p.before.frameH != now.frameH
+                if (!turned && !p.before.sameDisplay(now) || p.receipt > 0 && now.sequence <= p.receipt) throw StaleFrame()
+                val changed = turned || Shot.changed(p.before.gray, now.gray)
                 rows += historyLine(p.action, changed)
                 lastRow = rows.lastIndex
                 pending = null
@@ -107,7 +128,11 @@ internal class Delivery(
             if (device is BoardPhone) {
                 val now = device.shot()
                 inspect(now)
-                if (!before.sameDisplay(now) || !Shot.similar(before.gray, now.gray)) throw StaleFrame()
+                // A tap checks the control under it, not the whole screen: a game's backdrop or a playing video never
+                // holds still, and comparing all of it refused every tap there (the third refusal ended the run).
+                val moved = if (a.action == "tap" && a.x != null && a.y != null) before.tapMoved(now, a.x, a.y)
+                    else !before.sameDisplay(now) || !Shot.similar(before.gray, now.gray)
+                if (moved && !MovingScreen.on()) throw StaleFrame()
                 if (field != null && !Safety.empty(field, words(now))) throw CheckAction("Check the field.")
             }
             currentCoroutineContext().ensureActive()
@@ -120,9 +145,12 @@ internal class Delivery(
             pending = Pending(a, before, maxOf(before.sequence, device.frameNumber))
             return true
         } catch (e: Exception) {
-            val blocked = !started || e is StaleFrame || e is SecureScreen || e is BoardError && !e.uncertain
+            val blocked = !started || e is StaleFrame || e is SecureScreen || e is ai.manina.agent.board.PointerUnseen ||
+                e is BoardError && !e.uncertain
             rows += if (blocked) """{"action": "blocked", "reason": "${a.action} not sent"}""" else historyLine(a, null)
             if (blocked || e is BoardError || e is CancellationException) throw e
+            // typing stopped between chunks (the field didn't show what was typed so far): part of it may be in
+            if (e is CheckAction) throw CheckAction(if (a.action == "type") BackToModel.PART_TYPED else e.message.orEmpty(), e.person)
             throw CheckAction("Check the last action before starting again.")
         } finally {
             dispatching = false
@@ -150,65 +178,105 @@ internal class Delivery(
     }
     override suspend fun home() { send(Action("home")) { device.home(); true } }
     override suspend fun back() { send(Action("back")) { device.back(); true } }
+    override suspend fun key(name: String) { send(Action("key", text = name)) { device.key(name); true } }
     suspend fun enter(text: String, context: String) {
         // Text the board can't type (Chinese, emoji) with the Manina keyboard off: say where to turn it on, which
         // types it exactly, rather than only "enter it yourself".
-        fun manual(): Nothing = throw CheckAction(
-            if (text.isNotEmpty() && !ai.manina.agent.board.HidCommands.isTypable(text) && keyboard?.usable() != true) RunLoop.KEYBOARD_HINT
-            else RunLoop.TYPE_MANUAL)
+        fun manual(why: String = RunLoop.TYPE_MANUAL): Nothing {
+            val off = text.isNotEmpty() && !ai.manina.agent.board.HidCommands.isTypable(text) && keyboard?.usable() != true
+            throw CheckAction(if (off) RunLoop.KEYBOARD_HINT else why, person = off)
+        }
         // The text didn't reach the field as typed (a Chinese keyboard can hold the board's letters as pinyin, or
         // swallow the paste): with the Manina keyboard off, say where to turn it on rather than only "check the field".
-        fun notTyped(): Nothing = if (keyboard?.usable() == true) manual() else throw CheckAction(RunLoop.KEYBOARD_HINT)
+        fun notTyped(): Nothing = if (keyboard?.usable() == true) manual() else throw CheckAction(RunLoop.KEYBOARD_HINT, person = true)
         if (text.isEmpty() || text.length > 500) manual()
+        if (Safety.sensitive(text, context)) throw CheckAction(RunLoop.TYPE_MANUAL, person = true)
         val kb = keyboard?.takeIf { device.checksLaunch && it.usable() }
         if (kb != null && Safety.keyboardText(text, context) && withKeyboard(kb, text)) return
         if (kb == null && !ai.manina.agent.board.HidCommands.isTypable(text) && !context.contains(text) && keyboard?.installed() == false)
-            throw CheckAction(RunLoop.KEYBOARD_HINT)
+            throw CheckAction(RunLoop.KEYBOARD_HINT, person = true)
         if (!device.checksLaunch) {
             send(Action("type", text = text)) { device.type(text); true }
             return
         }
+        // The screen check (probe/ScreenProbe.kt) on: the focused field read from Android instead of OCR and caret.
+        if (device is BoardPhone && Safety.safeQuery(text, context) &&
+            (ai.manina.agent.board.HidCommands.isTypable(text) || context.contains(text))) {
+            val f = FieldCheck.field()
+            if (f != null) {
+                if (f.password) throw CheckAction(RunLoop.TYPE_MANUAL, person = true)
+                if (f.text.isNotEmpty()) manual("Check the field.")
+                val checkpoint = ai.manina.agent.board.TextCheckpoint { prefix ->
+                    val now = FieldCheck.field()
+                    if (now == null || now.password) manual()
+                    if (!FieldCheck.holds(now, prefix)) manual(BackToModel.PART_TYPED)
+                }
+                send(Action("type", text = text), latest) {
+                    kotlinx.coroutines.withContext(checkpoint) { device.type(text) }
+                    true
+                }
+                kotlinx.coroutines.delay(RunLoop.SETTLE_MS)
+                shot()
+                // Read back from Android: other text in the field is the model's to look at (iOS trustedNote), unless
+                // it is text the board can't type and the Manina keyboard is off.
+                if (!FieldCheck.typed(text)) {
+                    if (!ai.manina.agent.board.HidCommands.isTypable(text) && keyboard?.usable() != true) notTyped()
+                    rows += BackToModel.TYPED_UNSURE
+                }
+                return
+            }
+        }
         val s = latest ?: manual()
         val point = focus ?: manual()
-        if (focusFrame?.sameDisplay(s) != true || !Safety.safeQuery(text, context)) manual()
+        if (focusFrame?.sameDisplay(s) != true) manual()
+        if (!Safety.safeQuery(text, context)) manual(BackToModel.TYPE_CHARS)
         if (!ai.manina.agent.board.HidCommands.isTypable(text) && !context.contains(text)) manual()
         // The field: a placeholder we know at the tap (Safety.field), else the caret the tap left, for a field with
         // another placeholder or none, or one that moved when it took focus (a search box opening its own page)
         var field = hint ?: Safety.field(s, words(s), point)
-        suspend fun focused(start: Shot, prefix: String): Shot {
+        /** The empty field taking focus: its caret blinking; null when no caret showed. */
+        suspend fun focused(start: Shot): Shot? {
             val lines = words(start)
             if (!s.sameDisplay(start)) manual()
-            val known = field?.takeIf { if (prefix.isEmpty()) Safety.empty(it, lines) else Safety.exact(it, prefix, start, lines) }
-            if (known == null && prefix.isNotEmpty()) manual()
-            val anchor = if (known == null || prefix.isEmpty()) known else {
-                val row = lines.single { kotlin.math.abs(it.cy - known.cy) <= known.height }
-                row.copy(left = row.right)
-            }
+            val known = field?.takeIf { Safety.empty(it, lines) }
             var check = start
             // Sample independently of OCR latency. Only a visible caret transition can confirm focus.
             for (pause in listOf(90L, 160L, 230L, 100L, 310L, 120L, 180L)) {
                 kotlinx.coroutines.delay(pause)
                 val next = device.after(check.sequence)
-                if (!start.sameDisplay(next) || next.sequence <= check.sequence || !Shot.similar(start.gray, next.gray)) manual()
-                val found = known?.takeIf { anchor != null && Safety.caret(anchor, check, next) }
-                    ?: if (prefix.isEmpty()) Safety.caretLine(check, next)?.takeIf { Safety.empty(it, lines) } else null
+                if (!start.sameDisplay(next) || next.sequence <= check.sequence) manual()
+                if (!Shot.similar(start.gray, next.gray)) return null
+                val found = known?.takeIf { Safety.caret(it, check, next) }
+                    ?: Safety.caretLine(check, next)?.takeIf { Safety.empty(it, lines) }
                 if (found != null) {
-                    val rows = words(next)
-                    if (if (prefix.isEmpty()) !Safety.empty(found, rows) else !Safety.exact(found, prefix, next, rows)) manual()
+                    if (!Safety.empty(found, words(next))) manual()
                     field = found
                     return next
                 }
                 check = next
             }
-            manual()
+            return null
         }
-        val check = focused(s, "")
-        val target = field ?: manual()
+        // No caret showed (a field whose hint keeps changing, a caret Android draws thin or not at all): the text is
+        // typed where the tap put the focus, as iOS does, unless the screen has a password or code on it, and read back.
+        val check = focused(s) ?: device.shot().also { now ->
+            if (!s.sameDisplay(now) || device.selfInFront()) manual()
+            if (Safety.overlay(words(now))) throw CheckAction("Handle the system prompt before continuing.", person = true)
+            if (words(now).any { Safety.secretWords(it.text) }) throw CheckAction(RunLoop.TYPE_MANUAL, person = true)
+            field = null
+        }
+        val target = field
         latest = check
+        // Between chunks: Manina still out of the way and the field showing what was typed so far. A results list
+        // coming up under a search (the screen changing) is no reason to stop.
         val checkpoint = ai.manina.agent.board.TextCheckpoint { prefix ->
             val now = device.after(device.frameNumber)
-            if (!Shot.similar(check.gray, now.gray) || device.selfInFront()) manual()
-            focused(now, prefix)
+            if (device.selfInFront()) manual()
+            if (target != null && prefix.isNotEmpty()) {
+                val lines = words(now)
+                if (Safety.held(target, prefix, now, lines)) notTyped()
+                if (!Safety.exact(target, prefix, now, lines)) manual()
+            }
         }
         send(Action("type", text = text), check, target) {
             kotlinx.coroutines.withContext(checkpoint) { device.type(text) }
@@ -216,13 +284,12 @@ internal class Delivery(
         }
         kotlinx.coroutines.delay(RunLoop.SETTLE_MS)
         val after = shot()
-        if (!Safety.exact(target, text, after, words(after))) notTyped()
         kotlinx.coroutines.delay(250)
-        val stable = try { fresh(after) } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            manual()
-        }
-        if (!Safety.exact(target, text, stable, words(stable))) notTyped()
+        val stable = try { fresh(after) } catch (e: CancellationException) { throw e } catch (e: Exception) { after }
+        val lines = words(stable)
+        if (target != null && Safety.held(target, text, stable, lines)) notTyped()
+        val seen = if (target != null) Safety.exact(target, text, stable, lines) else lines.any { it.text.contains(text) }
+        if (!seen) rows += BackToModel.TYPED_UNSURE
     }
 
     /**
