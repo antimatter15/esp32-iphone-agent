@@ -29,14 +29,14 @@ enum RelaySetupPhase: Equatable {
 
     var guidance: LocalizedStringKey {
         switch self {
-        case .permission: "Allow Bluetooth access so Uni Manina can find your relay."
+        case .permission: "Allow Bluetooth access so Manina can find your relay."
         case .bluetoothOff: "Turn on Bluetooth in Control Center. The search will start automatically."
         case .unavailable: "Bluetooth isn’t available on this device."
         case .starting: "Keep the relay nearby while Bluetooth starts."
         case .searching, .missing: "Turn on your relay and keep it close to this iPhone."
         case .nearby: "AgentRelay is the Bluetooth name for Unibrows. Choose your relay below."
         case .connecting: "Keep your relay nearby while it connects."
-        case .pairing: "Tap Pair if iOS asks. Keep Uni Manina open."
+        case .pairing: "Tap Pair if iOS asks. Keep Manina open."
         case .legacy: "Your relay needs a firmware update before it can move the pointer."
         case .updating: "Leave your relay on and keep it close to this iPhone."
         case .switching: "Your relay is restarting. Choose AgentRelay2KB when it appears."
@@ -249,7 +249,7 @@ struct RelaySharingPage: View {
             Text("When you run a task, your AI provider receives the task and screenshots.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Panel {
-                RelaySetupRow(icon: "rectangle.on.rectangle", title: "Choose Uni Manina", detail: "In the broadcast menu for your first task.")
+                RelaySetupRow(icon: "rectangle.on.rectangle", title: "Choose Manina", detail: "In the broadcast menu for your first task.")
                 Divider().padding(.vertical, Space.m)
                 RelaySetupRow(icon: "record.circle", title: "Tap Start Broadcast", detail: "Close anything private first.")
                 Divider().padding(.vertical, Space.m)

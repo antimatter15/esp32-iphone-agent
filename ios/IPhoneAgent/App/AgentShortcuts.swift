@@ -1,7 +1,7 @@
 import AppIntents
 import SwiftUI
 
-/// "Ask Uni Manina to …": runs a typed task. A LiveActivityIntent so it runs in the app process in the
+/// "Ask Manina to …": runs a typed task. A LiveActivityIntent so it runs in the app process in the
 /// background (the run itself happens on the Home Screen) and may start the Live Activity.
 struct RunTaskIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Run a Task"

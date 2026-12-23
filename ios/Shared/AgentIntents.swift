@@ -4,7 +4,7 @@ import Foundation
 /// The name on the Home Screen (CFBundleDisplayName = IA_APP_NAME, a build setting). Texts about the app use it; the board's own names (Screen Mirroring,
 /// Bluetooth) stay what the firmware broadcasts.
 enum AppName {
-    nonisolated static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "ESP32 Agent"
+    nonisolated static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Manina"
 }
 
 /// A request from Siri, Shortcuts, a widget or a control, handled by the app process (AppModel sets `handle`).

@@ -135,8 +135,8 @@ extension AppModel {
             }
             guard settings.isConfigured else { return String(localized: "Set up the model in Settings first.") }
             guard await waitReady(mirroring: true, timeout: 20) else {
-                if board.hardware == .unibrows { return String(localized: "Open Uni Manina and connect your Unibrows relay over Bluetooth.") }
-                if onDeviceCapture { return String(localized: "Connect ESP32 Agent and check the pointer in Uni Manina.") }
+                if board.hardware == .unibrows { return String(localized: "Open Manina and connect your Unibrows relay over Bluetooth.") }
+                if onDeviceCapture { return String(localized: "Connect ESP32 Agent and check the pointer in Manina.") }
                 return String(localized: "Connect ESP32 Agent and start Screen Mirroring.")
             }
             // after the board is up: its status says absolute (nothing to calibrate) or relative; before, it is unknown

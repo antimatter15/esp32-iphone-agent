@@ -46,7 +46,7 @@ struct SettingsView: View {
                     HeaderSection {
                         row("Screen Source", "record.circle", .red, value: "ReplayKit")
                     } footer: {
-                        Text("Unibrows appears in Bluetooth as AgentRelay. It controls the pointer and optional keyboard. When iOS asks to share your screen, choose Uni Manina and tap Start Broadcast.")
+                        Text("Unibrows appears in Bluetooth as AgentRelay. It controls the pointer and optional keyboard. When iOS asks to share your screen, choose Manina and tap Start Broadcast.")
                     }
                 } else if captureAvailable {
                     HeaderSection {
@@ -647,7 +647,7 @@ struct DemoModeSection: View {
                 Text("Tasks and hardware are simulated. Your saved model isn’t used or tested in this mode.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 if !demoData {
-                    Text("Quit and reopen Uni Manina to finish leaving demo mode.")
+                    Text("Quit and reopen Manina to finish leaving demo mode.")
                         .font(.subheadline.weight(.medium))
                 }
             }.padding(.vertical, Space.xs)

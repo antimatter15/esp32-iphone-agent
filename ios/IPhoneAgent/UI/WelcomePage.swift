@@ -18,7 +18,7 @@ struct WelcomePage: View {
     @State private var drag: Double = 0
 
     private static let frames: [(title: LocalizedStringKey, detail: LocalizedStringKey)] = [
-        ("Meet Uni Manina", "You choose the task. Manina uses a small device to tap and type on your iPhone."),
+        ("Meet Manina", "You choose the task. Manina uses a small device to tap and type on your iPhone."),
         ("Choose your hardware", ""),
         ("What the AI sees", "With your permission, your AI provider receives your task and a screenshot at each step."),
         ("Set up Manina", "Connect your device, check the pointer and choose the AI model that will guide your tasks.")
@@ -273,7 +273,7 @@ enum HardwareNotice: Identifiable {
         switch self {
         case .busy(let reason): return reason
         case .restart(let choice):
-            return String(localized: "Saved \(choice.title). Swipe up to close Uni Manina in the app switcher, then reopen it to connect. This session still uses demo data.")
+            return String(localized: "Saved \(choice.title). Swipe up to close Manina in the app switcher, then reopen it to connect. This session still uses demo data.")
         }
     }
 
@@ -282,7 +282,7 @@ enum HardwareNotice: Identifiable {
         case .busy:
             return Alert(title: Text("Can’t switch right now"), message: Text(verbatim: message), dismissButton: .default(Text("OK")))
         case .restart:
-            return Alert(title: Text("Reopen Uni Manina"), message: Text(verbatim: message), dismissButton: .default(Text("OK")))
+            return Alert(title: Text("Reopen Manina"), message: Text(verbatim: message), dismissButton: .default(Text("OK")))
         }
     }
 }
@@ -311,7 +311,7 @@ struct HardwareSheet: View {
                         .accessibilityHidden(true)
                     HardwarePicker(hardware: $selection)
                     if MockMode.on {
-                        Text("Demo simulates an ESP32 Agent. Choose your real device here, then quit and reopen Uni Manina.")
+                        Text("Demo simulates an ESP32 Agent. Choose your real device here, then quit and reopen Manina.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else if selection != app.board.hardware && app.board.pairedID != nil {
                         Text("Switching disconnects the current device. It stays paired in iOS.")

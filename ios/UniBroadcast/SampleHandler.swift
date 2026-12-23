@@ -35,7 +35,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func end() {
         timer?.cancel()
         folder = nil
-        finishBroadcastWithError(NSError(domain: "UniManina", code: 1, userInfo: [NSLocalizedDescriptionKey: "Screen sharing ended. Start a task in Uni Manina to share again."]))
+        finishBroadcastWithError(NSError(domain: "Manina", code: 1, userInfo: [NSLocalizedDescriptionKey: "Screen sharing ended. Start a task in Manina to share again."]))
     }
     private func clear() {
         guard let folder else { return }

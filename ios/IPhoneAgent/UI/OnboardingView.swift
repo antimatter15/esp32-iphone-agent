@@ -61,7 +61,7 @@ struct OnboardingView: View {
             Button("Continue with Simulated ESP32") { advance() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("To connect real hardware, leave demo mode and reopen Uni Manina.")
+            Text("To connect real hardware, leave demo mode and reopen Manina.")
         }
         .onValueChange(of: page, initial: true) { _, now in Analytics.capture("setup_page", ["page": "\(now)"]) }
         .onValueChange(of: pageDone) { _, done in

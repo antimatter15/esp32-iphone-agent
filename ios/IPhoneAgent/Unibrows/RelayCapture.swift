@@ -42,7 +42,7 @@ import BackgroundTasks
                 }
             }
         }) else { return }
-        let request = BGContinuedProcessingTaskRequest(identifier: key, title: "Uni Manina", subtitle: "Using the screen and Bluetooth relay")
+        let request = BGContinuedProcessingTaskRequest(identifier: key, title: "Manina", subtitle: "Using the screen and Bluetooth relay")
         request.strategy = .fail
         do { try BGTaskScheduler.shared.submit(request) }
         catch { DebugLog.write("ReplayKit background request: \(error.localizedDescription)") }
@@ -52,7 +52,7 @@ import BackgroundTasks
         guard UIApplication.shared.applicationState == .active,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
               let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: KeyboardBridge.group) else {
-            throw ScreenCaptureError(message: "Open Uni Manina to start sharing. Check App Group signing.")
+            throw ScreenCaptureError(message: "Open Manina to start sharing. Check App Group signing.")
         }
         let id = UUID().uuidString
         let dir = base.appendingPathComponent(id)
@@ -70,7 +70,7 @@ import BackgroundTasks
             picker = view
             defer { view.removeFromSuperview(); picker = nil }
             guard let button = view.subviews.compactMap({ $0 as? UIButton }).first else {
-                throw ScreenCaptureError(message: "Open Control Center and choose Uni Manina under Screen Recording.")
+                throw ScreenCaptureError(message: "Open Control Center and choose Manina under Screen Recording.")
             }
             button.sendActions(for: .touchUpInside)
             poll = Task { [weak self] in

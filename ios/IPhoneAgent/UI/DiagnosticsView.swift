@@ -115,7 +115,7 @@ struct DiagnosticsView: View {
         if s?.net == "none" { return String(localized: "The board is not on the Wi-Fi. Check the network and password in Settings › Board.") }
         guard s?.net == "sta" else { return nil }
         if !LocalNetworkPermission.granted && !app.wifiVideo.active {
-            return String(localized: "Local Network permission is off, so the screen comes over slow BLE. Allow it in Settings › Uni Manina › Local Network.")
+            return String(localized: "Local Network permission is off, so the screen comes over slow BLE. Allow it in Settings › Manina › Local Network.")
         }
         if !app.phoneOnBoardLAN {
             return String(localized: "This device and the board are on different networks; Screen Mirroring won't find the board.")

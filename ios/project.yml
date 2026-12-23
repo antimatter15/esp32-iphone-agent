@@ -121,7 +121,7 @@ targets:
     info:
       path: UniBroadcast/Info.plist
       properties:
-        CFBundleDisplayName: Uni Manina
+        CFBundleDisplayName: $(IA_APP_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         IAAppGroup: group.$(IA_BUNDLE_ID)

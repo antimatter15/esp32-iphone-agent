@@ -259,10 +259,10 @@ extension Hardware {
         case .unibrows:
             let profile = !connected || keyboard == nil ? "Check the active profile before typing."
                 : keyboard == true ? "Keyboard input is enabled." : "Only the pointer is active. Enable Keyboard for hardware typing."
-            return "Uni Manina uses Unibrows (AgentRelay over Bluetooth, \(connection)). AgentRelay2 is the pointer and AgentRelay2KB adds typing. \(profile) Check AssistiveTouch for the pointer. Share the screen via the Uni Manina ReplayKit broadcast. No USB, Screen Mirroring or board Wi-Fi is required."
+            return "Manina uses Unibrows (AgentRelay over Bluetooth, \(connection)). AgentRelay2 is the pointer and AgentRelay2KB adds typing. \(profile) Check AssistiveTouch for the pointer. Share the screen via the Manina ReplayKit broadcast. No USB, Screen Mirroring or board Wi-Fi is required."
         case .esp32:
             let screen = localCapture ? "The iPhone uses Screen Recording." : "Use Screen Mirroring to the board."
-            return "Uni Manina uses ESP32 Agent (\(connection)). \(screen)"
+            return "Manina uses ESP32 Agent (\(connection)). \(screen)"
         }
     }
 }

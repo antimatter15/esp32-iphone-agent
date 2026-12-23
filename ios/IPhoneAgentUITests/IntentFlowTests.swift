@@ -115,7 +115,7 @@ final class IntentFlowTests: XCTestCase {
         relay.tap()
         XCTAssertTrue(relay.isSelected)
         app.buttons["Leave Demo and Use Unibrows"].tap()
-        XCTAssertTrue(app.alerts["Reopen Uni Manina"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["Reopen Manina"].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
         app.terminate()
         app.launchArguments = common
@@ -141,7 +141,7 @@ final class IntentFlowTests: XCTestCase {
         let confirm = app.buttons["Leave Demo and Use Unibrows"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertTrue(app.alerts["Reopen Uni Manina"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts["Reopen Manina"].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
         app.terminate()
         app.launchArguments = Array(app.launchArguments.dropFirst(2))

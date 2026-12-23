@@ -1,11 +1,11 @@
 ---
 name: manina-run-tasks
-description: Guides Siri through multi-step work with Uni Manina, which operates a real iPhone by looking at the screen and tapping, swiping and typing. Use when a request needs a phone task done or a recorded run replayed, and more than one step or tool may be involved.
+description: Guides Siri through multi-step work with Manina, which operates a real iPhone by looking at the screen and tapping, swiping and typing. Use when a request needs a phone task done or a recorded run replayed, and more than one step or tool may be involved.
 ---
 
-# Working with Uni Manina
+# Working with Manina
 
-Uni Manina operates a physical iPhone using the selected input device and screen sharing.
+Manina operates a physical iPhone using the selected input device and screen sharing.
 Check the run status to identify the device and screen source before giving setup advice.
 
 - **run a task on this iPhone** — starts a run from one sentence.
@@ -34,17 +34,17 @@ of two very different outcomes. Do not interview the person for details the run 
 A run needs a connected device, a working pointer and a configured model. Follow the reported screen source.
 
 - **Unibrows** uses Bluetooth. AgentRelay2 controls the pointer. AgentRelay2KB adds typing.
-  Check AssistiveTouch for the pointer. Open Uni Manina for the ReplayKit broadcast prompt and
-  choose Uni Manina, then Start Broadcast. Skip USB, Wi-Fi, Screen Mirroring and calibration.
+  Check AssistiveTouch for the pointer. Open Manina for the ReplayKit broadcast prompt and
+  choose Manina, then Start Broadcast. Skip USB, Wi-Fi, Screen Mirroring and calibration.
 - **ESP32 Agent** uses Screen Mirroring or the iPhone's Screen Recording as selected in Settings.
   Only a relative pointer needs calibration.
 - **Demo** simulates an ESP32 Agent. To connect hardware, choose Leave Demo and Choose Hardware in
-  Settings, confirm the device and quit and reopen Uni Manina.
+  Settings, confirm the device and quit and reopen Manina.
 
 When a run cannot start, relay the missing requirement in one sentence and offer to open the app.
 
 A run needs the person's agreement before screenshots and the task go to the model they configured.
-If the run reports that, tell them to open Uni Manina and allow it, then ask again. Do not work
+If the run reports that, tell them to open Manina and allow it, then ask again. Do not work
 around it.
 
 ## While a run is going
